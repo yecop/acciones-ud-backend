@@ -10,7 +10,7 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacio
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.domain.model.ComisionCalculada;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
-import co.edu.udistrital.accionesud.ordenes.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 
@@ -55,6 +55,7 @@ public class SimularOrdenService implements SimularOrdenUseCase {
             }
             case LIMIT -> precioLimite;
             case STOP_LOSS, TAKE_PROFIT -> precioStop;
+            case TRAILING_STOP -> throw new ValidacionException("tipo", "TRAILING_STOP no está disponible por ahora");
         };
         BigDecimal porcentaje = parametros.obtenerDecimal(PORCENTAJE + "." + precio.mercadoCodigo())
                 .or(() -> parametros.obtenerDecimal(PORCENTAJE))
@@ -84,6 +85,9 @@ public class SimularOrdenService implements SimularOrdenUseCase {
         }
         if (tipo == null) {
             throw new ValidacionException("tipo", "es obligatorio");
+        }
+        if (!tipo.habilitado()) {
+            throw new ValidacionException("tipo", tipo.name() + " no está disponible por ahora");
         }
         if (cantidad < 1) {
             throw new ValidacionException("cantidad", "debe ser al menos 1");

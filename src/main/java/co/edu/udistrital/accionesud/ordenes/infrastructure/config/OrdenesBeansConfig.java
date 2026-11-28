@@ -4,10 +4,17 @@ import co.edu.udistrital.accionesud.cuenta.application.port.in.ConsultarSaldoUse
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarAccionesUseCase;
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarEstadoMercadoUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.CrearOrdenUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacionPort;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
+import co.edu.udistrital.accionesud.ordenes.application.service.CrearOrdenService;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesJdbcAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesEnMemoriaAdapter;
+import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.mercado.PrecioSimulacionAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaJdbcAdapter;
@@ -56,5 +63,17 @@ public class OrdenesBeansConfig {
                                                    CalculadoraComision calculadora,
                                                    PosicionDisponiblePort posiciones) {
         return new SimularOrdenService(precios, parametros, saldos, calculadora, posiciones);
+    }
+
+    @Bean
+    public OrdenesPort ordenesPort(ObjectProvider<JdbcTemplate> plantillas) {
+        JdbcTemplate jdbc = plantillas.getIfUnique();
+        return jdbc == null ? new OrdenesEnMemoriaAdapter() : new OrdenesJdbcAdapter(jdbc);
+    }
+
+    @Bean
+    public CrearOrdenUseCase crearOrdenUseCase(SimularOrdenUseCase simulador, OrdenesPort ordenes,
+                                               TransaccionPort transaccion, TrazabilidadPort trazabilidad) {
+        return new CrearOrdenService(simulador, ordenes, transaccion, trazabilidad);
     }
 }

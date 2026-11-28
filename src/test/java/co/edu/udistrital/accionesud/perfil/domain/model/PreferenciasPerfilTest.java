@@ -1,5 +1,7 @@
 package co.edu.udistrital.accionesud.perfil.domain.model;
 
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
+
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 import org.junit.jupiter.api.Test;
 

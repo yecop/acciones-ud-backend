@@ -7,7 +7,7 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacio
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.application.dto.PrecioSimulacion;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
-import co.edu.udistrital.accionesud.ordenes.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 
 import java.math.BigDecimal;
