@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Watchlist y alertas sobre {@code lista_observacion_item} y {@code alerta_precio} (V14, V17). */
+/** Watchlist y alertas sobre {@code lista_observacion_item} y {@code alerta_precio} (V14, V20). */
 public interface SeguimientoRepositoryPort {
 
     List<ElementoWatchlist> watchlist(UUID inversionistaId);

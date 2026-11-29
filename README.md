@@ -370,7 +370,7 @@ El módulo `suscripciones` cobra el plan premium con Stripe Checkout en modo `su
 ### Watchlist y alertas de precio (SCRUM-55)
 
 El módulo `seguimiento` usa `lista_observacion_item` y `alerta_precio` (V14), más la columna
-`lista_observacion_item.activa` y el índice único `uq_alerta_precio_regla` (V17). Todo exige
+`lista_observacion_item.activa` y el índice único `uq_alerta_precio_regla` (V20). Todo exige
 premium por `AccesoPremiumPort`: sin suscripción activa responde `403 FUNCION_PREMIUM`.
 
 - **Propiedad:** el usuario sale del token y solo ve y cambia lo suyo. Una alerta ajena o
