@@ -3,18 +3,31 @@ package co.edu.udistrital.accionesud.ordenes.infrastructure.config;
 import co.edu.udistrital.accionesud.cuenta.application.port.in.ConsultarSaldoUseCase;
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarAccionesUseCase;
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarEstadoMercadoUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.EjecucionInternacionalRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacionPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.ProveedorEjecucionesSimuladasPort;
+import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInternacionalService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.mercado.PrecioSimulacionAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.EjecucionInternacionalEnMemoriaAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.EjecucionInternacionalJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
+import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEventosPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
+import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -56,5 +69,38 @@ public class OrdenesBeansConfig {
                                                    CalculadoraComision calculadora,
                                                    PosicionDisponiblePort posiciones) {
         return new SimularOrdenService(precios, parametros, saldos, calculadora, posiciones);
+    }
+
+    // ------------------------------------------------------------------ SCRUM-44
+
+    @Bean
+    public EjecucionInternacionalRepositoryPort ejecucionInternacionalRepositoryPort(
+            ObjectProvider<JdbcTemplate> plantillas) {
+        JdbcTemplate jdbc = plantillas.getIfUnique();
+        return jdbc == null ? new EjecucionInternacionalEnMemoriaAdapter()
+                : new EjecucionInternacionalJdbcAdapter(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker",
+            havingValue = "internacional-simulado")
+    public BrokerOrdenesInternacionalSimuladoAdapter brokerOrdenesInternacionalSimuladoAdapter(
+            PrecioSimulacionPort precios, TrazabilidadPort trazabilidad) {
+        return new BrokerOrdenesInternacionalSimuladoAdapter(precios, Clock.systemUTC(), trazabilidad);
+    }
+
+    // Un único bean implementa los dos puertos: registrar el adaptador dos veces crearía
+    // ambigüedad al inyectar BrokerOrdenesPort o ProveedorEjecucionesSimuladasPort.
+
+    @Bean
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker",
+            havingValue = "internacional-simulado")
+    public EjecutarOrdenInternacionalUseCase ejecutarOrdenInternacionalUseCase(
+            BrokerOrdenesPort broker, ProveedorEjecucionesSimuladasPort ejecuciones,
+            EjecucionInternacionalRepositoryPort repositorio, TransaccionPort transaccion,
+            RegistradorAuditoria auditoria, PublicadorEventosPort publicador,
+            TrazabilidadPort trazabilidad) {
+        return new EjecutarOrdenInternacionalService(broker, ejecuciones, repositorio, transaccion,
+                auditoria, publicador, trazabilidad);
     }
 }

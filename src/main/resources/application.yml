@@ -69,6 +69,9 @@ accionesud:
       tolerancia-firma-segundos: ${STRIPE_TOLERANCIA_FIRMA_SEGUNDOS:300}
   integraciones:
     pagos: ${PAGOS_PASARELA:deshabilitado}
+    # SCRUM-44: `simulado` (por defecto) o `internacional-simulado` para LSE/TSE/ASX.
+    # Ninguna opción usa credenciales reales ni llama a mercados externos.
+    broker: ${BROKER_ORDENES:simulado}
   auth:
     jwt:
       secreto: ${AUTH_JWT_SECRET:}
