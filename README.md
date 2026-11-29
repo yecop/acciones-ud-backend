@@ -323,7 +323,7 @@ puerto, cambiarlo en la URL).
 
 El módulo `suscripciones` cobra el plan premium con Stripe Checkout en modo `subscription`, sobre
 `plan_suscripcion`, `suscripcion`, `pago_suscripcion` y `evento_pago_procesado` (V14) y la columna
-`suscripcion.sesion_pago_id` (V16). Usa el mismo interruptor y las mismas claves de las recargas
+`suscripcion.sesion_pago_id` (V19). Usa el mismo interruptor y las mismas claves de las recargas
 (`PAGOS_PASARELA=stripe`, `STRIPE_SECRET_KEY`); sin ellos, pagar responde `503 PASARELA_NO_CONFIGURADA`.
 
 - **Pagar:** `POST /api/v1/suscripciones/checkout {"planId": "MENSUAL" | "ANUAL"}` crea la

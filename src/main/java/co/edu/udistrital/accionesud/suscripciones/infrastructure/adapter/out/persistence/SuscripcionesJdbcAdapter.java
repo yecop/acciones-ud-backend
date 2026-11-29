@@ -17,7 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Planes, suscripciones, pagos y avisos procesados sobre las tablas de V14 y V16 (SCRUM-54). */
+/** Planes, suscripciones, pagos y avisos procesados sobre las tablas de V14 y V19 (SCRUM-54). */
 public class SuscripcionesJdbcAdapter implements SuscripcionesRepositoryPort {
 
     private static final String PLAN = "SELECT id, codigo, nombre, periodo, precio, moneda FROM plan_suscripcion";
