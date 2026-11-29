@@ -142,9 +142,9 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
         jdbc.update("INSERT INTO cuenta_corretaje (id, inversionista_id) VALUES (?, ?)", cuentaId, usuarioId);
         Integer accionId = jdbc.queryForObject("SELECT id FROM accion WHERE ticker = 'AAPL'", Integer.class);
         jdbc.update("INSERT INTO orden (id, cuenta_id, accion_id, tipo_orden_id, estado_orden_id, "
-                        + "creada_por_id, validada_por_id, validada_en, lado, cantidad, trace_id) "
-                        + "VALUES (?, ?, ?, 1, 1, ?, ?, now(), 'COMPRA', 2, ?)",
-                ordenId, cuentaId, accionId, usuarioId, usuarioId, sufijo);
+                        + "creada_por_id, validada_por_id, validada_en, lado, cantidad, trace_id, client_order_id) "
+                        + "VALUES (?, ?, ?, 1, 1, ?, ?, now(), 'COMPRA', 2, ?, ?)",
+                ordenId, cuentaId, accionId, usuarioId, usuarioId, sufijo, ordenId.toString());
         jdbc.update("INSERT INTO orden_historial_estado (orden_id, estado_orden_id, cambiado_por_id, motivo, "
                         + "precio_referencia, precio_bid, precio_ask, precio_observado_en, trace_id) "
                         + "VALUES (?, 1, ?, 'Creación', 175.60, 175.50, 175.70, now(), ?)",
