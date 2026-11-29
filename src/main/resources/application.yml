@@ -67,8 +67,16 @@ accionesud:
       url-cancelacion: ${PAGOS_URL_CANCELACION:http://localhost:5173/fondos?recarga=cancelada}
       timeout-segundos: ${STRIPE_TIMEOUT_SEGUNDOS:10}
       tolerancia-firma-segundos: ${STRIPE_TOLERANCIA_FIRMA_SEGUNDOS:300}
+  # Suscripción premium con Stripe Checkout (SCRUM-54); usa STRIPE_SECRET_KEY y PAGOS_PASARELA de las recargas.
+  suscripciones:
+    # Secreto del endpoint /api/v1/suscripciones/stripe/webhook; vacío = el mismo de las recargas.
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET_SUSCRIPCIONES:}
+    url-exito: ${SUSCRIPCIONES_URL_EXITO:http://localhost:5173/premium?pago=exito}
+    url-cancelacion: ${SUSCRIPCIONES_URL_CANCELACION:http://localhost:5173/premium?pago=cancelado}
   integraciones:
     pagos: ${PAGOS_PASARELA:deshabilitado}
+    # Acceso premium (SCRUM-54): jdbc lee la tabla suscripcion; simulado usa premium-usuarios (perfil test).
+    premium: ${PREMIUM_ADAPTADOR:jdbc}
   auth:
     jwt:
       secreto: ${AUTH_JWT_SECRET:}
