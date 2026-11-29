@@ -98,7 +98,7 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
 
     @Override
     public Optional<Instant> primerIntentoEn(String clientOrderId) {
-        return jdbc.query("SELECT ultimo_intento_en FROM orden WHERE client_order_id = ?",
+        return jdbc.query("SELECT primer_intento_en FROM orden WHERE client_order_id = ?",
                 (rs, fila) -> rs.getTimestamp(1) == null ? null : rs.getTimestamp(1).toInstant(), clientOrderId)
                 .stream().filter(Objects::nonNull).findFirst();
     }
@@ -117,7 +117,9 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
     @Override
     public int registrarIntento(String clientOrderId, Instant ahora) {
         List<Integer> valores = jdbc.query("""
-                UPDATE orden SET intentos_envio = intentos_envio + 1, ultimo_intento_en = ?
+                UPDATE orden SET intentos_envio = intentos_envio + 1,
+                                 ultimo_intento_en = ?,
+                                 primer_intento_en = COALESCE(primer_intento_en, ?)
                 WHERE client_order_id = ? RETURNING intentos_envio
                 """, (ResultSetExtractor<List<Integer>>) rs -> {
             List<Integer> out = new ArrayList<>();
@@ -125,8 +127,14 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                 out.add(rs.getInt(1));
             }
             return out;
-        }, Timestamp.from(ahora), clientOrderId);
+        }, Timestamp.from(ahora), Timestamp.from(ahora), clientOrderId);
         return valores.isEmpty() ? 1 : valores.get(0);
+    }
+
+    @Override
+    public int intentosEnvio(String clientOrderId) {
+        return jdbc.query("SELECT intentos_envio FROM orden WHERE client_order_id = ?",
+                (rs, fila) -> rs.getInt(1), clientOrderId).stream().findFirst().orElse(0);
     }
 
     @Override

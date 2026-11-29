@@ -64,6 +64,7 @@ public class SincronizadorOrdenesService {
         if (resultado.conflictoIdExterno()) {
             auditoria.registrar(null, "ID_EXTERNO_EN_CONFLICTO", "ORDEN", clientOrderId,
                     ResultadoAuditoria.FALLIDO, detalle(clientOrderId, "conflicto de id externo"));
+            ordenes.marcarRevision(clientOrderId, "ID_EXTERNO_EN_CONFLICTO", trazabilidad.traceIdActual());
             return resultado;
         }
         if (!resultado.estadoActualizado()) {
@@ -88,9 +89,10 @@ public class SincronizadorOrdenesService {
         eventos.publicar(new Eventos.OrdenEstadoCambiado(metaEstado, orden.id(), orden.cuentaId(),
                 anterior, estadoExterno.valor(), recortar(respuesta.motivoRechazo())));
 
-        // [C5-CRÍTICO] Un solo OrdenEjecutada por fill final, y solo cuando el estado reaching
-        // `filled` confirma la ejecución total. Un partially_filled no publica ejecución completa.
-        if (estadoExterno == EstadoExterno.FILLED && resultado.referenciaExterna() != null) {
+        // [C5-CRÍTICO] Un solo OrdenEjecutada por fill final. Se publica al llegar a FILLED con
+        // referencia real; el id determinista por referencia evita duplicados si se republica.
+        if (estadoExterno == EstadoExterno.FILLED && resultado.referenciaExterna() != null
+                && (resultado.fillNuevo() || resultado.estadoActualizado())) {
             MetadatosEvento metaEjecucion = new MetadatosEvento(
                     idDeterminista("alpaca-ejecucion:" + resultado.referenciaExterna()),
                     ahora, traceId, orden.creadaPorId());

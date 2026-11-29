@@ -51,6 +51,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -291,7 +292,7 @@ class AlpacaOrdenesWireMockTest {
                 .map(r -> r.getBodyAsString()).toList();
         assertThat(cuerpos).hasSize(2);
         assertThat(cuerpos.get(0)).isEqualTo(cuerpos.get(1)).contains(idOrden.toString());
-        assertThat(cuerpos.get(0)).contains("\"time_in_force\":\"day\"", "\"qty\":\"2\"");
+        assertThat(cuerpos.get(0)).contains("\"time_in_force\":\"day\"", "\"qty\":2");
     }
 
     @Test
@@ -432,7 +433,7 @@ class AlpacaOrdenesWireMockTest {
             String cuerpo = adaptador.cuerpo(sol);
 
             assertThat(cuerpo).contains("\"client_order_id\":\"" + idOrden + "\"")
-                    .contains("\"symbol\":\"AAPL\"").contains("\"qty\":\"2\"").contains("\"side\":\"sell\"")
+                    .contains("\"symbol\":\"AAPL\"").contains("\"qty\":2").contains("\"side\":\"sell\"")
                     .contains("\"time_in_force\":\"day\"")
                     .contains("\"type\":\"" + switch (tipo) {
                         case MARKET -> "market";
@@ -449,7 +450,7 @@ class AlpacaOrdenesWireMockTest {
         servicio.enviar(orden);
         alpaca.verify(postRequestedFor(urlEqualTo(RUTA_POST))
                 .withRequestBody(matchingJsonPath("$.time_in_force", equalTo("day")))
-                .withRequestBody(matchingJsonPath("$.qty", equalTo("2"))));
+                .withRequestBody(matchingJsonPath("$.qty", matching("2"))));
     }
 
     @Test
@@ -773,6 +774,83 @@ class AlpacaOrdenesWireMockTest {
             assertThat(ctx.getBean(BrokerOrdenesPort.class))
                     .isInstanceOf(BrokerOrdenesSimuladoAdapter.class);
         });
+    }
+
+    @Test
+    void conflictoIdExternoDejaEnRevisionYAvisaSinPublicar() {
+        postOk("ord-conflicto", "accepted", "0");
+        servicio.enviar(orden);
+
+        OrdenLocal otra = new OrdenLocal(UUID.randomUUID(), UUID.randomUUID(), 1, UUID.randomUUID(),
+                "MSFT", OrdenBroker.Lado.COMPRA, 1, OrdenBroker.Tipo.MARKET, null, null, "trace-otra");
+        repositorio.insertar(otra);
+        sincronizador.aplicar(otra.clientOrderId(),
+                new OrdenBroker.Respuesta("ord-conflicto", otra.clientOrderId(),
+                        OrdenBroker.Estado.ACEPTADA, 0, null, null), EstadoExterno.ACCEPTED, List.of());
+
+        assertThat(repositorio.buscarIdExterno(otra.clientOrderId())).isEmpty();
+        assertThat(repositorio.estadoInterno(otra.clientOrderId())).isEqualTo(8);
+        assertThat(repositorio.estadoExterno(otra.clientOrderId())).isEqualTo(EstadoExterno.UNKNOWN);
+        assertThat(auditoriaMemoria.registros()).anyMatch(r -> "ID_EXTERNO_EN_CONFLICTO".equals(r.accion()));
+        assertThat(eventos()).noneMatch(e -> e instanceof Eventos.OrdenEstadoCambiado
+                && ((Eventos.OrdenEstadoCambiado) e).ordenId().equals(otra.id()));
+    }
+
+    @Test
+    void segundoEnvioConInciertoSinFlagNoHaceSegundoPost() {
+        alpaca.stubFor(post(urlEqualTo(RUTA_POST)).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+        getNoEncontrada();
+
+        assertThatThrownBy(() -> servicio.enviar(orden))
+                .isInstanceOf(BrokerOrdenesIncertidumbreException.class);
+        assertThat(posts()).isEqualTo(1);
+
+        // Reinicio: el adaptador olvida la orden, pero el contador persistido impide el segundo POST.
+        reiniciarComponentes();
+        assertThatThrownBy(() -> servicio.enviar(orden))
+                .isInstanceOf(BrokerOrdenesIncertidumbreException.class);
+
+        assertThat(posts()).isEqualTo(1);
+        assertThat(repositorio.intentos(idOrden.toString())).isEqualTo(1);
+        assertThat(repositorio.estadoInterno(idOrden.toString())).isEqualTo(8);
+    }
+
+    @Test
+    void ventanaObservacionUsaPrimerIntentoPersistido() {
+        config.setReenvioIncierto(true);
+        alpaca.stubFor(post(urlEqualTo(RUTA_POST)).willReturn(aResponse().withStatus(503)
+                .withBody("{\"code\":\"upstream\"}")));
+        getNoEncontrada();
+
+        assertThatThrownBy(() -> servicio.enviar(orden))
+                .isInstanceOf(BrokerOrdenesIncertidumbreException.class);
+        assertThat(repositorio.primerIntentoEn(idOrden.toString()))
+                .contains(Instant.parse("2026-01-01T00:00:00Z"));
+
+        // Sin avanzar el reloj la ventana sigue abierta aunque el adaptador se reinicie.
+        reiniciarComponentes();
+        assertThatThrownBy(() -> servicio.enviar(orden))
+                .isInstanceOf(BrokerOrdenesIncertidumbreException.class);
+
+        assertThat(posts()).isEqualTo(1);
+        assertThat(repositorio.primerIntentoEn(idOrden.toString()))
+                .contains(Instant.parse("2026-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void cancelacion404DevuelveCanceladaSinReenviar() {
+        postOk("ord-cancel404", "accepted", "0");
+        servicio.enviar(orden);
+        getOk("ord-cancel404", "accepted", "0");
+        alpaca.stubFor(delete(urlEqualTo("/v2/orders/ord-cancel404"))
+                .willReturn(aResponse().withStatus(404).withBody("{\"code\":\"not_found\"}")));
+
+        OrdenBroker.Respuesta respuesta = adaptador.cancelar(idOrden.toString());
+
+        assertThat(respuesta.estado()).isEqualTo(OrdenBroker.Estado.CANCELADA);
+        assertThat(respuesta.idExterno()).isEqualTo("ord-cancel404");
+        assertThat(posts()).isEqualTo(1);
+        assertThat(repositorio.estadoInterno(idOrden.toString())).isEqualTo(2);
     }
 
     // ------------------------------------------------------------------ helpers

@@ -32,6 +32,9 @@ public interface OrdenAlpacaRepositoryPort {
     /** [C8-MAYOR] Contador persistido: se incrementa ANTES del POST y devuelve el nuevo valor. */
     int registrarIntento(String clientOrderId, Instant ahora);
 
+    /** Contador actual persistido (0 si nunca se intentó). */
+    int intentosEnvio(String clientOrderId);
+
     /** T2: aplica el estado/fills con guarda de monotonía y UNIQUE reales. */
     ResultadoGuardado guardar(DatosSincronizacion datos);
 

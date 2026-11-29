@@ -93,8 +93,7 @@ public class OrdenAlpacaEnMemoriaAdapter implements OrdenAlpacaRepositoryPort {
     @Override
     public int registrarIntento(String clientOrderId, Instant ahora) {
         primerosIntentos.putIfAbsent(clientOrderId, ahora);
-        int nuevo = intentos.merge(clientOrderId, 1, Integer::sum);
-        return nuevo;
+        return intentos.merge(clientOrderId, 1, Integer::sum);
     }
 
     @Override
@@ -223,8 +222,13 @@ public class OrdenAlpacaEnMemoriaAdapter implements OrdenAlpacaRepositoryPort {
         return List.copyOf(historial.getOrDefault(clientOrderId, List.of()));
     }
 
-    public int intentos(String clientOrderId) {
+    @Override
+    public int intentosEnvio(String clientOrderId) {
         return intentos.getOrDefault(clientOrderId, 0);
+    }
+
+    public int intentos(String clientOrderId) {
+        return intentosEnvio(clientOrderId);
     }
 
     public int numeroTransacciones(String clientOrderId) {

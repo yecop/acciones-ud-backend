@@ -109,6 +109,7 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
 
     private boolean yaFueEnviada(String clientOrderId) {
         return conocidas.containsKey(clientOrderId)
+                || ordenes.intentosEnvio(clientOrderId) > 0
                 || ordenes.primerIntentoEn(clientOrderId).isPresent()
                 || idsExternos.containsKey(clientOrderId);
     }
@@ -120,6 +121,20 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
             Optional<OrdenBroker.Respuesta> previa = consultar(clientOrderId);
             if (previa.isPresent()) {
                 return previa.get();
+            }
+            // [C1-CRÍTICO/C7] Sin reenvío incierto habilitado, NUNCA se hace un segundo POST si el
+            // proveedor no confirma "no existe" (404). Un 404 ambiguo en este punto se trata como incierto.
+            if (!config.isReenvioIncierto()) {
+                throw new BrokerOrdenesIncertidumbreException(
+                        "Orden ya enviada con resultado incierto; no se reenvía sin confirmación del proveedor");
+            }
+            int intentoPrevio = ordenes.intentosEnvio(clientOrderId);
+            if (!puedeReenviar(clientOrderId, intentoPrevio)) {
+                if (intentoPrevio >= config.getMaximoIntentos()) {
+                    throw new BrokerOrdenesNoDisponibleException("Proveedor no disponible tras agotar los intentos");
+                }
+                throw new BrokerOrdenesIncertidumbreException(
+                        "Resultado incierto del envío: la orden queda en revisión");
             }
         }
         conocidas.put(clientOrderId, Boolean.TRUE);
@@ -199,8 +214,12 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
         if (primero == null) {
             primero = ordenes.primerIntentoEn(clientOrderId).orElse(reloj.instant());
         }
-        return !reloj.instant().isBefore(
-                primero.plus(Duration.ofSeconds(config.getObservacionInciertoSegundos())));
+        // Ventana de observación desde el primer intento (persistido). El presupuesto también cuenta
+        // intentos de verificación incierta previos para no sobrepasar el máximo.
+        if (reloj.instant().isBefore(primero.plus(Duration.ofSeconds(config.getObservacionInciertoSegundos())))) {
+            return false;
+        }
+        return ordenes.intentosEnvio(clientOrderId) < config.getMaximoIntentos();
     }
 
     private Optional<OrdenBroker.Respuesta> verificar(String clientOrderId, int intento, Duration pausaInicial) {
@@ -267,7 +286,7 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
 
     /**
      * [C17-MAYOR] Cancelación sin reenvío. Un 404 se considera ya cancelada/inexistente; un fallo
-     * transitorio lanza excepción sin marcar CANCELADA.
+     * transitorio/timeout lanza excepción sin marcar CANCELADA.
      */
     @Override
     public OrdenBroker.Respuesta cancelar(String idCliente) {
@@ -296,7 +315,14 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
             throw new BrokerOrdenesNoDisponibleException(
                     "No se pudo cancelar la orden: " + error(respuesta).detalle());
         }
-        if (status != 200 && status != 204 && status != 404) {
+        if (status == 401 || status == 403) {
+            throw new BrokerOrdenesNoDisponibleException(
+                    "No se pudo cancelar la orden: credenciales/configuración inválidas (" + status + ")");
+        }
+        if (status == 404) {
+            return new OrdenBroker.Respuesta(idExterno, idCliente, OrdenBroker.Estado.CANCELADA, 0, null, null);
+        }
+        if (status != 200 && status != 204) {
             throw new BrokerOrdenesNoDisponibleException(
                     "No se pudo cancelar la orden (" + error(respuesta).detalle() + ")");
         }
@@ -524,7 +550,7 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
         Map<String, Object> cuerpo = new LinkedHashMap<>();
         cuerpo.put("client_order_id", s.idCliente());
         cuerpo.put("symbol", s.ticker().toUpperCase(Locale.ROOT));
-        cuerpo.put("qty", String.valueOf(s.cantidad()));
+        cuerpo.put("qty", s.cantidad());
         cuerpo.put("side", s.lado() == OrdenBroker.Lado.COMPRA ? "buy" : "sell");
         cuerpo.put("type", switch (s.tipo()) {
             case MARKET -> "market";

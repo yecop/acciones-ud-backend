@@ -1,5 +1,6 @@
 package co.edu.udistrital.accionesud.db;
 
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenAlpacaJdbcAdapter;
 import co.edu.udistrital.accionesud.support.PostgresIntegrationSupport;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -12,6 +13,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -171,5 +176,43 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
                 "DELETE FROM orden_historial_estado WHERE orden_id = ?", ordenId));
         assertThrows(DataAccessException.class, () -> jdbc.execute("TRUNCATE orden_historial_estado"));
         assertEquals(1, contar("orden_historial_estado"));
+    }
+
+    @Test
+    void v16RegistraIntentosConPrimerIntentoPersistidoYUnicidad() {
+        UUID usuarioId = UUID.randomUUID();
+        UUID cuentaId = UUID.randomUUID();
+        UUID ordenId = UUID.randomUUID();
+        String clientOrderId = ordenId.toString();
+        String sufijo = UUID.randomUUID().toString();
+
+        jdbc.update("INSERT INTO usuario (id, rol_id, estado_usuario_id, nombre, correo, contrasena_hash) "
+                + "VALUES (?, 1, 1, 'Prueba', ?, 'hash')", usuarioId, sufijo + "@example.test");
+        jdbc.update("INSERT INTO inversionista (usuario_id, nivel_experiencia_id) VALUES (?, 1)", usuarioId);
+        jdbc.update("INSERT INTO cuenta_corretaje (id, inversionista_id) VALUES (?, ?)", cuentaId, usuarioId);
+        Integer accionId = jdbc.queryForObject("SELECT id FROM accion WHERE ticker = 'AAPL'", Integer.class);
+        jdbc.update("INSERT INTO orden (id, cuenta_id, accion_id, tipo_orden_id, estado_orden_id, "
+                        + "creada_por_id, validada_por_id, validada_en, lado, cantidad, trace_id, client_order_id) "
+                        + "VALUES (?, ?, ?, 1, 1, ?, ?, now(), 'COMPRA', 2, ?, ?)",
+                ordenId, cuentaId, accionId, usuarioId, usuarioId, sufijo, clientOrderId);
+
+        Instant primero = Instant.parse("2026-01-01T00:00:00Z");
+        OrdenAlpacaJdbcAdapter repositorio = new OrdenAlpacaJdbcAdapter(
+                jdbc, Clock.fixed(primero, ZoneOffset.UTC));
+        assertEquals(1, repositorio.registrarIntento(clientOrderId, primero));
+        Instant segundo = primero.plusSeconds(30);
+        assertEquals(2, repositorio.registrarIntento(clientOrderId, segundo));
+
+        assertEquals(2, repositorio.intentosEnvio(clientOrderId));
+        assertEquals(primero, repositorio.primerIntentoEn(clientOrderId).orElseThrow());
+        Timestamp ultimo = jdbc.queryForObject(
+                "SELECT ultimo_intento_en FROM orden WHERE client_order_id = ?", Timestamp.class, clientOrderId);
+        assertEquals(segundo, ultimo.toInstant());
+
+        assertThrows(DataAccessException.class, () -> jdbc.update(
+                "INSERT INTO orden (id, cuenta_id, accion_id, tipo_orden_id, estado_orden_id, "
+                        + "creada_por_id, validada_por_id, validada_en, lado, cantidad, trace_id, client_order_id) "
+                        + "VALUES (?, ?, ?, 1, 1, ?, ?, now(), 'COMPRA', 2, ?, ?)",
+                UUID.randomUUID(), cuentaId, accionId, usuarioId, usuarioId, sufijo + "-dup", clientOrderId));
     }
 }

@@ -5,6 +5,7 @@ ALTER TABLE orden
     ADD COLUMN estado_externo VARCHAR(32),
     ADD COLUMN sincronizado_externo_en TIMESTAMPTZ,
     ADD COLUMN intentos_envio SMALLINT NOT NULL DEFAULT 0,
+    ADD COLUMN primer_intento_en TIMESTAMPTZ,
     ADD COLUMN ultimo_intento_en TIMESTAMPTZ;
 
 -- El backfill se hace desde id, nunca desde clave_idempotencia (esa clave es por cuenta).
