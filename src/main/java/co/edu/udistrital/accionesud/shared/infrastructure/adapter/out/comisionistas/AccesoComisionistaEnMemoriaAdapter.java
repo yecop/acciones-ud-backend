@@ -9,8 +9,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Relaciones inversionista–comisionista en memoria (SCRUM-33). Es el adaptador por defecto
- * mientras SCRUM-52 no las persista ({@code accionesud.integraciones.comisionistas=memoria}).
+ * Relaciones inversionista–comisionista en memoria (SCRUM-33). Se usa sin base de datos
+ * ({@code accionesud.integraciones.comisionistas=memoria}, perfil test); con base de datos el
+ * adaptador real es {@code AccesoComisionistaJdbcAdapter} (SCRUM-52).
  * Por defecto nadie tiene relación, así que el acceso se deniega: es la opción segura.
  * Cada inversionista tiene como máximo un comisionista vigente.
  */

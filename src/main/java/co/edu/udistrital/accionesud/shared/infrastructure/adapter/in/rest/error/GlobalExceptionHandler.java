@@ -150,7 +150,7 @@ public class GlobalExceptionHandler {
             status = HttpStatus.CONFLICT;
         } else if (ex instanceof AccesoDenegadoException) {
             status = HttpStatus.FORBIDDEN;
-        } else if (ex.getCodigo() != null && ex.getCodigo().contains("NO_ENCONTRADO")) {
+        } else if (ex.getCodigo() != null && ex.getCodigo().contains("NO_ENCONTRAD")) {
             status = HttpStatus.NOT_FOUND;
         } else {
             status = HttpStatus.UNPROCESSABLE_ENTITY;
