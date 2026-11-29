@@ -69,6 +69,37 @@ accionesud:
       tolerancia-firma-segundos: ${STRIPE_TOLERANCIA_FIRMA_SEGUNDOS:300}
   integraciones:
     pagos: ${PAGOS_PASARELA:deshabilitado}
+    # SCRUM-43: simulado (por defecto) | alpaca. Nunca se conecta a Alpaca real en pruebas.
+    broker: ${BROKER_ADAPTER:simulado}
+    # Trading de EE. UU. con Alpaca sandbox. Se usa un prefijo hermano de `broker` porque
+    # `broker` es un escalar leído por @ConditionalOnProperty. Los secretos solo llegan por env.
+    alpaca-ordenes:
+      api-key: ${ALPACA_API_KEY:}
+      api-secret: ${ALPACA_API_SECRET:}
+      base-url: ${ALPACA_BASE_URL:https://paper-api.alpaca.markets}
+      timeout-ms: ${ALPACA_ORDENES_TIMEOUT_MS:5000}
+      # Por defecto UN solo POST por orden: ante timeout/429/5xx solo GET de verificación.
+      reenvio-incierto: ${ALPACA_ORDENES_REENVIO_INCIERTO:false}
+      observacion-incierto-segundos: ${ALPACA_ORDENES_OBSERVACION_INCIERTO_SEGUNDOS:300}
+      maximo-intentos: ${ALPACA_ORDENES_MAXIMO_INTENTOS:3}
+      consultas-verificacion: ${ALPACA_ORDENES_CONSULTAS_VERIFICACION:3}
+      # [B5] Listas editables: un código no catalogado nunca se marca RECHAZADA definitivamente.
+      codigos-duplicado:
+        - client_order_id_exists
+        - duplicate_client_order_id
+      codigos-rechazo-validacion:
+        - invalid_limit_price
+        - invalid_qty
+        - invalid_quantity
+        - invalid_symbol
+        - invalid_side
+        - invalid_type
+        - invalid_time_in_force
+        - invalid_order
+        - validation_failed
+      reconciliacion:
+        habilitado: ${ALPACA_ORDENES_RECONCILIACION_HABILITADO:true}
+        intervalo-ms: ${ALPACA_ORDENES_RECONCILIACION_INTERVALO_MS:30000}
   auth:
     jwt:
       secreto: ${AUTH_JWT_SECRET:}
