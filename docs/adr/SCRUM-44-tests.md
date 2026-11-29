@@ -57,7 +57,9 @@ PostgreSQL/Testcontainers (debe agregarse al guard de `.github/workflows/ci.yml`
   prueba (orden, cuenta, usuario).
 - La auditoría se captura con `AuditoriaEnMemoriaAdapter`; los eventos con una lista `CopyOnWriteArrayList`.
 - La suite PG nueva extiende `PostgresIntegrationSupport`, repite `@Testcontainers(disabledWithoutDocker = true)`
-  y se agrega a la lista `esperadas` de `.github/workflows/ci.yml`.
+  y se agrega a la lista `esperadas` de `.github/workflows/ci.yml`. El contenedor se comparte con
+  otras suites, por lo que cada prueba elimina únicamente las filas que creó (`@AfterEach`); así
+  no se alteran los recuentos globales de `MigracionesIntegrationTest`.
 - No hay secretos: el adaptador solo consulta `PrecioSimulacionPort`. Las pruebas de contexto usan
   el perfil `test`, sin datasource ni proveedores externos.
 

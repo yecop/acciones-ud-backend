@@ -5,6 +5,7 @@ import co.edu.udistrital.accionesud.ordenes.domain.model.TransaccionSimulada;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.EjecucionInternacionalJdbcAdapter;
 import co.edu.udistrital.accionesud.support.PostgresIntegrationSupport;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
@@ -16,6 +17,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,6 +29,12 @@ class EjecucionInternacionalPostgresIntegrationTest extends PostgresIntegrationS
     private static final Instant INSTANTE = Instant.parse("2026-11-29T10:15:30Z");
     private static final String TRAZA = "0f1e2d3c-4b5a-4968-8776-655443322110";
 
+    // El contenedor PostgreSQL se comparte con las demás suites: cada prueba elimina solo sus
+    // propias filas para no alterar los recuentos globales de MigracionesIntegrationTest.
+    private static final List<UUID> ORDENES_CREADAS = new CopyOnWriteArrayList<>();
+    private static final List<UUID> CUENTAS_CREADAS = new CopyOnWriteArrayList<>();
+    private static final List<UUID> USUARIOS_CREADOS = new CopyOnWriteArrayList<>();
+
     private static JdbcTemplate jdbc;
     private static EjecucionInternacionalJdbcAdapter repositorio;
 
@@ -37,6 +45,25 @@ class EjecucionInternacionalPostgresIntegrationTest extends PostgresIntegrationS
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         jdbc = new JdbcTemplate(dataSource);
         repositorio = new EjecucionInternacionalJdbcAdapter(jdbc);
+    }
+
+    @AfterEach
+    void limpiarDatosPropios() {
+        for (UUID ordenId : ORDENES_CREADAS) {
+            jdbc.update("DELETE FROM transaccion WHERE orden_id = ?", ordenId);
+            jdbc.update("DELETE FROM orden_ejecucion WHERE orden_id = ?", ordenId);
+            jdbc.update("DELETE FROM orden WHERE id = ?", ordenId);
+        }
+        for (UUID cuentaId : CUENTAS_CREADAS) {
+            jdbc.update("DELETE FROM cuenta_corretaje WHERE id = ?", cuentaId);
+        }
+        for (UUID usuarioId : USUARIOS_CREADOS) {
+            jdbc.update("DELETE FROM inversionista WHERE usuario_id = ?", usuarioId);
+            jdbc.update("DELETE FROM usuario WHERE id = ?", usuarioId);
+        }
+        ORDENES_CREADAS.clear();
+        CUENTAS_CREADAS.clear();
+        USUARIOS_CREADOS.clear();
     }
 
     @Test
@@ -53,7 +80,7 @@ class EjecucionInternacionalPostgresIntegrationTest extends PostgresIntegrationS
         assertThatThrownBy(() -> insertarEjecucion(ordenId, idExterno))
                 .isInstanceOf(DataAccessException.class);
 
-        UUID otraOrden = crearOrden();
+        UUID otraOrden = crearOrden(); // registrada para la limpieza posterior
         jdbc.update("""
                 INSERT INTO transaccion (id, orden_id, cantidad_ejecutada, precio_ejecucion,
                                          ejecutada_en, trace_id)
@@ -159,6 +186,9 @@ class EjecucionInternacionalPostgresIntegrationTest extends PostgresIntegrationS
                                    creada_por_id, lado, cantidad, trace_id)
                 VALUES (?, ?, ?, 1, 1, ?, 'COMPRA', 2, ?)
                 """, ordenId, cuentaId, accionId, usuarioId, sufijo);
+        ORDENES_CREADAS.add(ordenId);
+        CUENTAS_CREADAS.add(cuentaId);
+        USUARIOS_CREADOS.add(usuarioId);
         return ordenId;
     }
 }
