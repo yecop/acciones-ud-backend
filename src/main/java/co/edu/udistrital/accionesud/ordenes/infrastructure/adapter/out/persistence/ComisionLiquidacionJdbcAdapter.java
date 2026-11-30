@@ -20,6 +20,19 @@ public class ComisionLiquidacionJdbcAdapter implements ComisionLiquidacionReposi
     }
 
     @Override
+    public Optional<DatosOrdenComision> buscarDatosOrden(UUID ordenId) {
+        return jdbc.query("""
+                        SELECT cc.inversionista_id, o.comisionista_id
+                        FROM orden o
+                        JOIN cuenta_corretaje cc ON cc.id = o.cuenta_id
+                        WHERE o.id = ?
+                        """,
+                (ResultSet rs) -> rs.next() ? Optional.of(new DatosOrdenComision(
+                        (UUID) rs.getObject("inversionista_id"),
+                        (UUID) rs.getObject("comisionista_id"))) : Optional.empty(), ordenId);
+    }
+
+    @Override
     public Optional<ComisionLiquidada> buscarPorTransaccion(UUID transaccionId) {
         return jdbc.query("""
                         SELECT transaccion_id, orden_id, porcentaje, monto_total, monto_plataforma,

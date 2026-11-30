@@ -7,7 +7,6 @@ import co.edu.udistrital.accionesud.ordenes.domain.model.ComisionLiquidada;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.ComisionLiquidacionEnMemoriaAdapter;
-import co.edu.udistrital.accionesud.shared.application.port.out.AccesoComisionistaPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
@@ -25,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,11 +49,12 @@ class LiquidarComisionServiceTest {
             new ComisionLiquidacionEnMemoriaAdapter();
     private final AuditoriaEnMemoriaAdapter auditoria = new AuditoriaEnMemoriaAdapter();
     private final ParametrosFalsos parametros = new ParametrosFalsos();
-    private final ComisionistasFalsos comisionistas = new ComisionistasFalsos();
     private final Trazas trazas = new Trazas();
 
     @BeforeEach
     void registrarTransaccion() {
+        // La orden es directa por defecto: inversionista snapshotado, sin comisionista.
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, null);
         repositorio.registrarTransaccion(TRANSACCION, ORDEN);
     }
 
@@ -73,7 +72,7 @@ class LiquidarComisionServiceTest {
 
     @Test
     void conComisionistaReparteSegunParametro() {
-        comisionistas.asignar(INVERSIONISTA, COMISIONISTA);
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, COMISIONISTA);
 
         ResultadoLiquidacionComision resultado = servicio().liquidar(solicitud(10, "100"));
 
@@ -85,7 +84,7 @@ class LiquidarComisionServiceTest {
 
     @Test
     void importesSumanElTotalConResiduo() {
-        comisionistas.asignar(INVERSIONISTA, COMISIONISTA);
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, COMISIONISTA);
 
         ResultadoLiquidacionComision resultado = servicio().liquidar(solicitud(1, "875.50"));
 
@@ -153,7 +152,7 @@ class LiquidarComisionServiceTest {
     @Test
     void transaccionInexistenteSeRechazaSinPersistirNiAuditar() {
         SolicitudLiquidacionComision huérfana = new SolicitudLiquidacionComision(
-                UUID.randomUUID(), ORDEN, INVERSIONISTA, 10, BigDecimal.TEN, LadoOrden.COMPRA,
+                UUID.randomUUID(), ORDEN, 10, BigDecimal.TEN, LadoOrden.COMPRA,
                 INSTANTE, false, ACTOR);
 
         ValidacionException error = catchThrowableOfType(
@@ -180,7 +179,7 @@ class LiquidarComisionServiceTest {
     @Test
     void ordenDistintaALaDeLaTransaccionSeRechaza() {
         SolicitudLiquidacionComision inconsistente = new SolicitudLiquidacionComision(
-                TRANSACCION, UUID.randomUUID(), INVERSIONISTA, 10, BigDecimal.TEN, LadoOrden.COMPRA,
+                TRANSACCION, UUID.randomUUID(), 10, BigDecimal.TEN, LadoOrden.COMPRA,
                 INSTANTE, false, ACTOR);
 
         ValidacionException error = catchThrowableOfType(
@@ -194,7 +193,7 @@ class LiquidarComisionServiceTest {
     @Test
     void ejecucionSimuladaNoGeneraComision() {
         SolicitudLiquidacionComision simulada = new SolicitudLiquidacionComision(
-                TRANSACCION, ORDEN, INVERSIONISTA, 10, BigDecimal.TEN, LadoOrden.COMPRA,
+                TRANSACCION, ORDEN, 10, BigDecimal.TEN, LadoOrden.COMPRA,
                 INSTANTE, true, ACTOR);
 
         ValidacionException error = catchThrowableOfType(
@@ -202,35 +201,51 @@ class LiquidarComisionServiceTest {
 
         assertThat(error.getErrores()).extracting(ValidacionException.ErrorCampo::campo)
                 .contains("transaccion");
-        assertThat(comisionistas.consultados()).isEmpty();
         assertThat(repositorio.contarPorTransaccion(TRANSACCION)).isZero();
         assertThat(auditoria.registros()).isEmpty();
     }
 
     @Test
-    void comisionistaVigenteSeResuelveDesdeElPuerto() {
-        comisionistas.asignar(INVERSIONISTA, COMISIONISTA);
+    void comisionistaSeLeeDeLaOrdenSnapshot() {
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, COMISIONISTA);
 
         ResultadoLiquidacionComision resultado = servicio().liquidar(solicitud(10, "100"));
 
         assertThat(resultado.comisionistaId()).isEqualTo(COMISIONISTA);
-        assertThat(comisionistas.consultados()).containsExactly(INVERSIONISTA);
+        assertThat(resultado.montoComisionista()).isEqualByComparingTo("8.00");
     }
 
     @Test
-    void sinInversionistaNoSeConsultaElPuerto() {
-        SolicitudLiquidacionComision sinInversionista = new SolicitudLiquidacionComision(
-                TRANSACCION, ORDEN, null, 10, BigDecimal.TEN, LadoOrden.COMPRA, INSTANTE, false, ACTOR);
+    void ordenSinComisionistaNoReparteAunqueElInversionistaTengaUno() {
+        // Simula que el inversionista se asoció después de creada la orden directa.
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, null);
 
-        ResultadoLiquidacionComision resultado = servicio().liquidar(sinInversionista);
+        ResultadoLiquidacionComision resultado = servicio().liquidar(solicitud(10, "100"));
 
         assertThat(resultado.comisionistaId()).isNull();
-        assertThat(comisionistas.consultados()).isEmpty();
+        assertThat(resultado.montoComisionista()).isEqualByComparingTo("0.00");
+        assertThat(resultado.montoPlataforma()).isEqualByComparingTo("20.00");
+    }
+
+    @Test
+    void ordenInexistenteSeRechaza() {
+        ComisionLiquidacionEnMemoriaAdapter sinOrden = new ComisionLiquidacionEnMemoriaAdapter();
+        sinOrden.registrarTransaccion(TRANSACCION, ORDEN);
+        LiquidarComisionService servicio = new LiquidarComisionService(sinOrden, parametros,
+                new CalculadoraComision(), new TransaccionLocalAdapter(), RELOJ,
+                new RegistradorAuditoria(auditoria, trazas, RELOJ), trazas);
+
+        ValidacionException error = catchThrowableOfType(
+                () -> servicio.liquidar(solicitud(10, "100")), ValidacionException.class);
+
+        assertThat(error.getErrores()).extracting(ValidacionException.ErrorCampo::campo)
+                .contains("orden");
+        assertThat(sinOrden.contarPorTransaccion(TRANSACCION)).isZero();
     }
 
     @Test
     void detalleDeAuditoriaConservaImportesYComisionista() {
-        comisionistas.asignar(INVERSIONISTA, COMISIONISTA);
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, COMISIONISTA);
 
         servicio().liquidar(solicitud(10, "100"));
 
@@ -239,6 +254,7 @@ class LiquidarComisionServiceTest {
             assertThat(registro.detalle())
                     .containsEntry("transaccionId", TRANSACCION.toString())
                     .containsEntry("ordenId", ORDEN.toString())
+                    .containsEntry("inversionistaId", INVERSIONISTA.toString())
                     .containsEntry("porcentaje", "2.00")
                     .containsEntry("montoTotal", "20.00")
                     .containsEntry("montoPlataforma", "12.00")
@@ -278,7 +294,7 @@ class LiquidarComisionServiceTest {
 
     @Test
     void parametrosAusentesUsanValoresPorDefecto() {
-        comisionistas.asignar(INVERSIONISTA, COMISIONISTA);
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, COMISIONISTA);
 
         ResultadoLiquidacionComision resultado = servicio().liquidar(solicitud(10, "100"));
 
@@ -290,7 +306,7 @@ class LiquidarComisionServiceTest {
     @Test
     void parametrosInvalidosSeTraducenAValidacion() {
         parametros.valores.put(LiquidarComisionService.CLAVE_REPARTO_PLATAFORMA, new BigDecimal("150"));
-        comisionistas.asignar(INVERSIONISTA, COMISIONISTA);
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, COMISIONISTA);
 
         ValidacionException error = catchThrowableOfType(
                 () -> servicio().liquidar(solicitud(10, "100")), ValidacionException.class);
@@ -340,7 +356,7 @@ class LiquidarComisionServiceTest {
     @Test
     void repartoCompletoALaPlataformaDejaCeroAlComisionista() {
         parametros.valores.put(LiquidarComisionService.CLAVE_REPARTO_PLATAFORMA, new BigDecimal("100"));
-        comisionistas.asignar(INVERSIONISTA, COMISIONISTA);
+        repositorio.registrarOrden(ORDEN, INVERSIONISTA, COMISIONISTA);
 
         ResultadoLiquidacionComision resultado = servicio().liquidar(solicitud(10, "100"));
 
@@ -354,13 +370,13 @@ class LiquidarComisionServiceTest {
     }
 
     private LiquidarComisionService servicio(Clock reloj, TrazabilidadPort trazas) {
-        return new LiquidarComisionService(repositorio, parametros, comisionistas,
+        return new LiquidarComisionService(repositorio, parametros,
                 new CalculadoraComision(), new TransaccionLocalAdapter(), reloj,
                 new RegistradorAuditoria(auditoria, trazas, reloj), trazas);
     }
 
     private static SolicitudLiquidacionComision solicitud(int cantidad, String precio) {
-        return new SolicitudLiquidacionComision(TRANSACCION, ORDEN, INVERSIONISTA, cantidad,
+        return new SolicitudLiquidacionComision(TRANSACCION, ORDEN, cantidad,
                 new BigDecimal(precio), LadoOrden.COMPRA, INSTANTE.minusSeconds(60), false, ACTOR);
     }
 
@@ -370,30 +386,6 @@ class LiquidarComisionServiceTest {
         @Override
         public Optional<BigDecimal> obtenerDecimal(String clave) {
             return Optional.ofNullable(valores.get(clave));
-        }
-    }
-
-    private static final class ComisionistasFalsos implements AccesoComisionistaPort {
-        private final Map<UUID, UUID> vigentes = new HashMap<>();
-        private final List<UUID> consultados = new CopyOnWriteArrayList<>();
-
-        private void asignar(UUID inversionista, UUID comisionista) {
-            vigentes.put(inversionista, comisionista);
-        }
-
-        private List<UUID> consultados() {
-            return consultados;
-        }
-
-        @Override
-        public boolean puedeAcceder(UUID comisionistaId, UUID inversionistaId) {
-            return comisionistaId != null && comisionistaId.equals(vigentes.get(inversionistaId));
-        }
-
-        @Override
-        public Optional<UUID> comisionistaVigenteDe(UUID inversionistaId) {
-            consultados.add(inversionistaId);
-            return Optional.ofNullable(vigentes.get(inversionistaId));
         }
     }
 

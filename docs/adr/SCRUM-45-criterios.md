@@ -43,9 +43,8 @@ plataforma y comisionista; **[I3]** idempotencia; **[I4]** pruebas con y sin com
 
 ### C5 — Con comisionista [I2, I4]
 
-- **QUÉ:** se guarda el UUID del comisionista vigente y su parte según
-  `comision.reparto.plataforma`.
-- **CUÁNDO:** `AccesoComisionistaPort.comisionistaVigenteDe` devuelve un id.
+- **QUÉ:** se guarda el `orden.comisionista_id` y su parte según `comision.reparto.plataforma`.
+- **CUÁNDO:** la orden snapshotó un comisionista al crearla.
 - **ENTONCES:** plataforma y comisionista son positivos y suman el total.
 - **Verificación:** `conComisionistaReparteSegunParametro` (U),
   `liquidacionConComisionistaPersisteElDetalle` (PG).
@@ -88,13 +87,15 @@ plataforma y comisionista; **[I3]** idempotencia; **[I4]** pruebas con y sin com
 - **Verificación:** `reintentoConservaTraceIdYLiquidadaEn` (U),
   `reintentoConservaLiquidadaEnYTraceId` (PG).
 
-### C11 — Comisionista vigente [I2, R-A6]
+### C11 — Comisionista snapshot de la orden [I2, R-A6]
 
-- **QUÉ:** se llama a `comisionistaVigenteDe` con el `inversionistaId` de la confirmación.
-- **CUÁNDO:** hay inversionista asociado.
-- **ENTONCES:** su id se persiste; si no hay id, no se consulta el puerto.
-- **Verificación:** `comisionistaVigenteSeResuelveDesdeElPuerto` y
-  `sinInversionistaNoSeConsultaElPuerto` (U).
+- **QUÉ:** se lee `orden.comisionista_id` y el inversionista de `orden.cuenta_id → cuenta_corretaje`.
+- **CUÁNDO:** la orden existe (aunque la asignación del inversionista haya cambiado después).
+- **ENTONCES:** su id se persiste; una orden directa no reparte aunque el inversionista tenga
+  comisionista hoy; una orden inexistente se rechaza.
+- **Verificación:** `comisionistaSeLeeDeLaOrdenSnapshot`,
+  `ordenSinComisionistaNoReparteAunqueElInversionistaTengaUno`, `ordenInexistenteSeRechaza` (U),
+  `ordenDirectaIgnoraLaAsignacionVigenteDelInversionista` (PG).
 
 ### C12 — Detalle para reportes [I1]
 
@@ -198,12 +199,13 @@ plataforma y comisionista; **[I3]** idempotencia; **[I4]** pruebas con y sin com
 - **ENTONCES:** `true` y luego `false`, con el resto de campos iguales.
 - **Verificación:** `segundaLiquidacionNoCreaOtraComisionNiOtraAuditoria` (U).
 
-### C26 — Sin inversionista no hay consulta de comisionista [R-A6]
+### C26 — Inversionista de la orden, no de la solicitud [R-A6]
 
-- **QUÉ:** `inversionistaId=null` evita llamar a `AccesoComisionistaPort`.
-- **CUÁNDO:** la confirmación no identifica al inversionista.
-- **ENTONCES:** comisión sin comisionista y sin efectos en ese puerto.
-- **Verificación:** `sinInversionistaNoSeConsultaElPuerto` (U).
+- **QUÉ:** el `inversionistaId` de la auditoría sale de la orden, nunca de la confirmación.
+- **CUÁNDO:** la liquidación se registra.
+- **ENTONCES:** el detalle de auditoría conserva al inversionista snapshotado aunque el llamador
+  omita el suyo.
+- **Verificación:** `detalleDeAuditoriaConservaImportesYComisionista` (U).
 
 ### C27 — FK de transacción en base [I1]
 

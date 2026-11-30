@@ -27,6 +27,7 @@ comisión). El esquema de `main` ya contiene todo lo necesario:
 
 La numeración de migraciones está disputada: V16 la usa SCRUM-43 (y otras ramas), V17 la usa
 SCRUM-44. V18 es la siguiente versión libre y **no depende del contenido** de esas migraciones.
+Los reviewers re-numeraron las suyas a V19/V20, por lo que V16–V18 pueden entrar primero.
 
 ## Decisión
 
@@ -37,7 +38,7 @@ SCRUM-44. V18 es la siguiente versión libre y **no depende del contenido** de e
 | D3 | Rechazar `simulada=true` con `ValidacionException("transaccion", ...)` antes de persistir. | SCRUM-44 declara explícitamente que sus ejecuciones no generan comisión; la liquidación es para transacciones reales. |
 | D4 | Reutilizar `CalculadoraComision` con `cantidad` y `precio` **reales** de la transacción, no con el precio estimado de la simulación. | SCRUM-37 ya garantiza escala 2, `HALF_UP` y que plataforma + comisionista = total exacto. |
 | D5 | Leer `comision.porcentaje` (por defecto `2.00`) y `comision.reparto.plataforma` (por defecto `60.00`) de `ParametrosPort`. | Son las claves ya sembradas en V6 y usadas por SCRUM-37; no se inventa configuración nueva. |
-| D6 | Resolver el comisionista con `AccesoComisionistaPort.comisionistaVigenteDe(inversionistaId)`; si no hay relación vigente, `comisionista_id=NULL` y `monto_comisionista=0`. | El puerto compartido ya existe en `main`; SCRUM-52 lo implementa con `asignacion_comisionista`, sin que SCRUM-45 dependa de esa rama. |
+| D6 | Resolver el comisionista e inversionista desde la orden (`orden.comisionista_id` y `cuenta_corretaje.inversionista_id` de `orden.cuenta_id`), no desde la solicitud ni desde la asignación vigente. | El reparto debe permanecer estable aunque SCRUM-52 cambie la asignación después de creada la orden; la orden es el snapshot válido. |
 | D7 | Persistir en `comision` mediante `INSERT ... ON CONFLICT (transaccion_id) DO NOTHING`; `guardar` devuelve `true` solo si insertó. | Idempotente ante reintentos y concurrencia; conserva `liquidada_en` y `trace_id` originales. |
 | D8 | Preconsulta `buscarPorTransaccion` dentro de `TransaccionPort`: si ya existe, devolverla sin recalcular ni auditar. | El resultado del reintento es idéntico y no se duplica la auditoría. |
 | D9 | `liquidada_en` sale de un `Clock` inyectado (fijo en tests); el `trace_id` del `TrazabilidadPort` se guarda en la fila y se devuelve en el reintento. | Trazabilidad y reproducibilidad, igual que en SCRUM-44. |
@@ -98,7 +99,7 @@ liquidación.
 | A3 | CRÍTICO | El esquema exige `monto_comisionista=0` sin comisionista; un reparto mal configurado podría generar un valor residual. | Se reutiliza la resta exacta de `CalculadoraComision` (`UNNECESSARY`) y se validan los parámetros; test PG del CHECK. |
 | A4 | MAYOR | Dos hilos podrían auditar dos veces aunque la PK evite la segunda fila. | Auditoría condicionada al booleano devuelto por `guardar`; test de concurrencia con `CountDownLatch`. |
 | A5 | MAYOR | SCRUM-43 ya inserta `comision` con todo para plataforma; duplicar la lógica generaría dos dueños. | SCRUM-45 **no modifica** ese adaptador: expone el caso de uso y documenta que el hook se conecta al integrar SCRUM-43, con `DO NOTHING` compatible con la fila existente. |
-| A6 | MAYOR | Usar `asignacion_comisionista` directamente acoplaría SCRUM-45 a SCRUM-52. | Se usa el puerto compartido `AccesoComisionistaPort`, implementado hoy en memoria y por SCRUM-52 en el futuro. |
+| A6 | MAYOR | Usar `asignacion_comisionista` directamente acoplaría SCRUM-45 a SCRUM-52. | No se consulta esa tabla ni el puerto compartido: el inversionista y el comisionista se leen del snapshot de la orden. |
 | A7 | MAYOR | Reutilizar V16/V17 chocaría con ramas abiertas; no guardar el trace ni la orden impediría el reintento trazable y el reporte. | V18 añade `comision.trace_id VARCHAR(64)` y `comision.orden_id UUID`, ambos nullable y con backfill de la orden; no depende de V16/V17 ni rompe INSERTs ajenos. |
 | A8 | MAYOR | La suite PG compartiría contenedor con `MigracionesIntegrationTest`, que cuenta filas globalmente. | `@AfterEach` elimina únicamente las filas creadas por la suite, patrón ya validado en SCRUM-44. |
 | A9 | MENOR | Los parámetros pueden faltar o ser inválidos en el perfil `test`. | Defaults `2.00`/`60.00` y traducción de `IllegalArgumentException` a `ValidacionException("parametros", ...)`. |
@@ -117,7 +118,7 @@ liquidación.
 | ID | Sev. | Hallazgo | Corrección aplicada |
 |---|---|---|---|
 | A14 | CRÍTICO | El test PG construía una comisión de 18.00/12.00 sin `comisionistaId`, lo que viola el CHECK del dominio y haría fallar CI. | El reintento usa 30.00/0.00 sin comisionista; los importes siguen siendo distintos de la fila original. |
-| A15 | MAYOR | V18 crea un salto de versión si este PR se fusiona antes que #24/#25: Flyway con `outOfOrder=false` rechazaría V16/V17 después. | B2 pasa a ser condición de merge: fusionar primero SCRUM-43/44 o renumerar sus migraciones. |
+| A15 | MAYOR | V18 crea un salto de versión si este PR se fusiona antes que #24/#25: Flyway con `outOfOrder=false` rechazaría V16/V17 después. | El reviewer re-numeró sus migraciones a V19/V20; V16–V18 pueden fusionarse primero sin activar `out-of-order`. |
 | A16 | MENOR | La solicitud confiaba en la flag `simulada` del llamador y no verificaba la orden. | `existeTransaccionReal(transaccionId, ordenId)` consulta `simulada=FALSE` y `orden_id` en la BD; tests dedicados. |
 | A17 | MENOR | La suite PG no ejercitaba `leer(ResultSet)` con una fila heredada con NULLs. | `comisionTieneTraceIdTrasV18` ahora llama a `buscarPorTransaccion` y verifica los tres campos nulos. |
 
@@ -126,8 +127,8 @@ liquidación.
 | ID | Estado | Descripción | Salida |
 |---|---|---|---|
 | B1 | RESUELTO | No hay flujo de confirmación en `main`. | Se publica `LiquidarComisionUseCase`; la integración con SCRUM-43 se hará al fusionar ese PR, sin tocarlo aquí. |
-| B2 | CONDICIÓN DE MERGE | V16 y V17 están ocupadas por SCRUM-43 (#24) y SCRUM-44 (#25). | V18 no depende de su contenido, pero Flyway con `outOfOrder=false` exige que **#24 y #25 se fusionen antes que este PR**; si este PR se fusiona primero, hay que renumerar V16/V17 a V19/V20 en esas ramas. No se activa `out-of-order` en producción. |
-| B3 | RESUELTO | No hay implementación JDBC de `AccesoComisionistaPort` en `main`. | Se usa el puerto compartido; en `test` el adaptador en memoria permite simular la asignación. |
+| B2 | RESUELTO | V16 y V17 están ocupadas por SCRUM-43 (#24) y SCRUM-44 (#25). | El reviewer re-numeró sus migraciones a V19/V20: V16–V18 entran primero y no se activa `out-of-order` en producción. |
+| B3 | RESUELTO | No hay implementación JDBC de `AccesoComisionistaPort` en `main`. | Ya no se usa ese puerto en la liquidación: el comisionista se lee de `orden.comisionista_id`. |
 | B4 | RESUELTO | Docker no está disponible en local. | Las suites PG se omiten en local y el guard de CI exige que se ejecuten allí. |
 
 ## Alcance

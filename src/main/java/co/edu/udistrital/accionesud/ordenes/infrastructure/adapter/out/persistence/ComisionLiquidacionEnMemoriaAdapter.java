@@ -15,6 +15,12 @@ public class ComisionLiquidacionEnMemoriaAdapter implements ComisionLiquidacionR
     private final Map<UUID, ComisionLiquidada> comisiones = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> transacciones = new ConcurrentHashMap<>();
     private final Set<UUID> simuladas = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, DatosOrdenComision> ordenes = new ConcurrentHashMap<>();
+
+    @Override
+    public Optional<DatosOrdenComision> buscarDatosOrden(UUID ordenId) {
+        return Optional.ofNullable(ordenes.get(ordenId));
+    }
 
     @Override
     public Optional<ComisionLiquidada> buscarPorTransaccion(UUID transaccionId) {
@@ -35,6 +41,11 @@ public class ComisionLiquidacionEnMemoriaAdapter implements ComisionLiquidacionR
     @Override
     public int contarPorTransaccion(UUID transaccionId) {
         return comisiones.containsKey(transaccionId) ? 1 : 0;
+    }
+
+    /** Simula la orden con el inversionista y comisionista snapshotados al crearla. */
+    public void registrarOrden(UUID ordenId, UUID inversionistaId, UUID comisionistaId) {
+        ordenes.put(ordenId, new DatosOrdenComision(inversionistaId, comisionistaId));
     }
 
     /** Simula la transacción real confirmada por el flujo de ejecución. */

@@ -4,11 +4,11 @@ import co.edu.udistrital.accionesud.ordenes.application.dto.ResultadoLiquidacion
 import co.edu.udistrital.accionesud.ordenes.application.dto.SolicitudLiquidacionComision;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.LiquidarComisionUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ComisionLiquidacionRepositoryPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.ComisionLiquidacionRepositoryPort.DatosOrdenComision;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
 import co.edu.udistrital.accionesud.ordenes.domain.model.ComisionCalculada;
 import co.edu.udistrital.accionesud.ordenes.domain.model.ComisionLiquidada;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
-import co.edu.udistrital.accionesud.shared.application.port.out.AccesoComisionistaPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
@@ -27,6 +27,10 @@ import java.util.UUID;
  * <p>Toda la escritura ocurre dentro de {@link TransaccionPort}. La preconsulta evita recalcular
  * un reintento y el {@code INSERT ... ON CONFLICT DO NOTHING} garantiza una sola fila aunque dos
  * peticiones concurrentes pasen la preconsulta.</p>
+ *
+ * <p>El inversionista y el comisionista se leen de la orden (snapshot tomado al crearla), nunca de
+ * la solicitud ni de la asignación vigente: un cambio posterior de comisionista no puede alterar
+ * el reparto de una orden ya enviada.</p>
  */
 public class LiquidarComisionService implements LiquidarComisionUseCase {
 
@@ -37,7 +41,6 @@ public class LiquidarComisionService implements LiquidarComisionUseCase {
 
     private final ComisionLiquidacionRepositoryPort repositorio;
     private final ParametrosPort parametros;
-    private final AccesoComisionistaPort accesoComisionista;
     private final CalculadoraComision calculadora;
     private final TransaccionPort transaccion;
     private final Clock reloj;
@@ -46,7 +49,6 @@ public class LiquidarComisionService implements LiquidarComisionUseCase {
 
     public LiquidarComisionService(ComisionLiquidacionRepositoryPort repositorio,
                                    ParametrosPort parametros,
-                                   AccesoComisionistaPort accesoComisionista,
                                    CalculadoraComision calculadora,
                                    TransaccionPort transaccion,
                                    Clock reloj,
@@ -54,7 +56,6 @@ public class LiquidarComisionService implements LiquidarComisionUseCase {
                                    TrazabilidadPort trazabilidad) {
         this.repositorio = Objects.requireNonNull(repositorio);
         this.parametros = Objects.requireNonNull(parametros);
-        this.accesoComisionista = Objects.requireNonNull(accesoComisionista);
         this.calculadora = Objects.requireNonNull(calculadora);
         this.transaccion = Objects.requireNonNull(transaccion);
         this.reloj = Objects.requireNonNull(reloj);
@@ -77,8 +78,10 @@ public class LiquidarComisionService implements LiquidarComisionUseCase {
                 return desde(previa.get(), solicitud.ordenId(), false);
             }
 
-            UUID comisionistaId = solicitud.inversionistaId() == null ? null
-                    : accesoComisionista.comisionistaVigenteDe(solicitud.inversionistaId()).orElse(null);
+            DatosOrdenComision datosOrden = repositorio.buscarDatosOrden(solicitud.ordenId())
+                    .orElseThrow(() -> new ValidacionException("orden",
+                            "la orden no existe; no se puede liquidar su comisión"));
+            UUID comisionistaId = datosOrden.comisionistaId();
             BigDecimal porcentaje = parametro(CLAVE_PORCENTAJE, PORCENTAJE_POR_DEFECTO);
             BigDecimal repartoPlataforma = parametro(CLAVE_REPARTO_PLATAFORMA,
                     REPARTO_PLATAFORMA_POR_DEFECTO);
@@ -89,7 +92,7 @@ public class LiquidarComisionService implements LiquidarComisionUseCase {
                     comisionistaId, reloj.instant(), trazabilidad.traceIdActual());
             boolean insertada = repositorio.guardar(comision);
             if (insertada) {
-                registrarAuditoria(solicitud, comision);
+                registrarAuditoria(solicitud, comision, datosOrden.inversionistaId());
             }
             ComisionLiquidada persistida = repositorio.buscarPorTransaccion(solicitud.transaccionId())
                     .orElse(comision);
@@ -130,11 +133,13 @@ public class LiquidarComisionService implements LiquidarComisionUseCase {
         }
     }
 
-    private void registrarAuditoria(SolicitudLiquidacionComision solicitud, ComisionLiquidada comision) {
+    private void registrarAuditoria(SolicitudLiquidacionComision solicitud, ComisionLiquidada comision,
+                                    UUID inversionistaId) {
         auditoria.exitoso(solicitud.actorId(), "LIQUIDACION_COMISION", "COMISION",
                 comision.transaccionId().toString(), Map.of(
                         "transaccionId", comision.transaccionId().toString(),
                         "ordenId", texto(comision.ordenId()),
+                        "inversionistaId", texto(inversionistaId),
                         "porcentaje", comision.porcentaje().toPlainString(),
                         "montoTotal", comision.montoTotal().toPlainString(),
                         "montoPlataforma", comision.montoPlataforma().toPlainString(),

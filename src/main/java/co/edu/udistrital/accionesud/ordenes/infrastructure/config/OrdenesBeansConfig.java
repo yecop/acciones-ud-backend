@@ -19,7 +19,6 @@ import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persisten
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.ComisionLiquidacionJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
-import co.edu.udistrital.accionesud.shared.application.port.out.AccesoComisionistaPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
@@ -81,12 +80,11 @@ public class OrdenesBeansConfig {
     public LiquidarComisionUseCase liquidarComisionUseCase(
             ComisionLiquidacionRepositoryPort repositorio,
             ParametrosPort parametros,
-            AccesoComisionistaPort accesoComisionista,
             CalculadoraComision calculadora,
             TransaccionPort transaccion,
             RegistradorAuditoria auditoria,
             TrazabilidadPort trazabilidad) {
-        return new LiquidarComisionService(repositorio, parametros, accesoComisionista, calculadora,
+        return new LiquidarComisionService(repositorio, parametros, calculadora,
                 transaccion, Clock.systemUTC(), auditoria, trazabilidad);
     }
 }

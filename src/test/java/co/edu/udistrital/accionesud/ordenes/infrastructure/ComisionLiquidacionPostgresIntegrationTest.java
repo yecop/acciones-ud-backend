@@ -9,7 +9,6 @@ import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.ComisionLiquidacionJdbcAdapter;
 import co.edu.udistrital.accionesud.support.PostgresSpringSupport;
-import co.edu.udistrital.accionesud.shared.application.port.out.AccesoComisionistaPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import co.edu.udistrital.accionesud.shared.infrastructure.adapter.out.auditoria.AuditoriaEnMemoriaAdapter;
@@ -64,6 +63,7 @@ class ComisionLiquidacionPostgresIntegrationTest extends PostgresSpringSupport {
     private UUID ordenId;
     private UUID transaccionId;
     private UUID comisionistaId;
+    private UUID asignacionId;
 
     @BeforeEach
     void preparar() {
@@ -97,6 +97,9 @@ class ComisionLiquidacionPostgresIntegrationTest extends PostgresSpringSupport {
         jdbc.update("DELETE FROM transaccion WHERE id = ?", transaccionId);
         jdbc.update("DELETE FROM orden WHERE id = ?", ordenId);
         jdbc.update("DELETE FROM cuenta_corretaje WHERE id = ?", cuentaId);
+        if (asignacionId != null) {
+            jdbc.update("DELETE FROM asignacion_comisionista WHERE id = ?", asignacionId);
+        }
         if (comisionistaId != null) {
             jdbc.update("DELETE FROM comisionista WHERE usuario_id = ?", comisionistaId);
             jdbc.update("DELETE FROM usuario WHERE id = ?", comisionistaId);
@@ -184,8 +187,10 @@ class ComisionLiquidacionPostgresIntegrationTest extends PostgresSpringSupport {
     @Test
     void liquidacionConComisionistaPersisteElDetalle() {
         registrarComisionista();
+        // El comisionista snapshotado en la orden es el que manda, no la asignación vigente.
+        jdbc.update("UPDATE orden SET comisionista_id = ? WHERE id = ?", comisionistaId, ordenId);
         AuditoriaEnMemoriaAdapter auditoria = new AuditoriaEnMemoriaAdapter();
-        LiquidarComisionService servicio = servicio(comisionistaId, auditoria);
+        LiquidarComisionService servicio = servicio(auditoria);
 
         ResultadoLiquidacionComision resultado = servicio.liquidar(solicitud());
 
@@ -205,7 +210,7 @@ class ComisionLiquidacionPostgresIntegrationTest extends PostgresSpringSupport {
     @Test
     void servicioLiquidaYReintentaConPostgres() {
         AuditoriaEnMemoriaAdapter auditoria = new AuditoriaEnMemoriaAdapter();
-        LiquidarComisionService servicio = servicio(null, auditoria);
+        LiquidarComisionService servicio = servicio(auditoria);
 
         ResultadoLiquidacionComision primero = servicio.liquidar(solicitud());
         ResultadoLiquidacionComision segundo = servicio.liquidar(solicitud());
@@ -215,6 +220,37 @@ class ComisionLiquidacionPostgresIntegrationTest extends PostgresSpringSupport {
         assertThat(segundo.nueva()).isFalse();
         assertThat(repositorio.contarPorTransaccion(transaccionId)).isEqualTo(1);
         assertThat(auditoria.registros()).hasSize(1);
+    }
+
+    @Test
+    void ordenDirectaIgnoraLaAsignacionVigenteDelInversionista() {
+        registrarComisionista();
+        asignacionId = UUID.randomUUID();
+        jdbc.update("INSERT INTO asignacion_comisionista (id, inversionista_id, comisionista_id) "
+                        + "VALUES (?, ?, ?)", asignacionId, usuarioId, comisionistaId);
+
+        var datosOrden = repositorio.buscarDatosOrden(ordenId).orElseThrow();
+        assertThat(datosOrden.inversionistaId()).isEqualTo(usuarioId);
+        assertThat(datosOrden.comisionistaId()).isNull();
+
+        ResultadoLiquidacionComision resultado = servicio(new AuditoriaEnMemoriaAdapter()).liquidar(solicitud());
+
+        assertThat(resultado.comisionistaId()).isNull();
+        assertThat(resultado.montoComisionista()).isEqualByComparingTo("0.00");
+        assertThat(resultado.montoPlataforma()).isEqualByComparingTo("20.00");
+    }
+
+    @Test
+    void datosDeLaOrdenSeLeenDelSnapshotAunqueElInversionistaCambieDeComisionista() {
+        registrarComisionista();
+        jdbc.update("UPDATE orden SET comisionista_id = ? WHERE id = ?", comisionistaId, ordenId);
+        asignacionId = UUID.randomUUID();
+        jdbc.update("INSERT INTO asignacion_comisionista (id, inversionista_id, comisionista_id) "
+                        + "VALUES (?, ?, ?)", asignacionId, usuarioId, comisionistaId);
+
+        var datosOrden = repositorio.buscarDatosOrden(ordenId).orElseThrow();
+        assertThat(datosOrden.inversionistaId()).isEqualTo(usuarioId);
+        assertThat(datosOrden.comisionistaId()).isEqualTo(comisionistaId);
     }
 
     private String columna(String nombre) {
@@ -243,24 +279,13 @@ class ComisionLiquidacionPostgresIntegrationTest extends PostgresSpringSupport {
     }
 
     private SolicitudLiquidacionComision solicitud() {
-        return new SolicitudLiquidacionComision(transaccionId, ordenId, usuarioId, 10,
+        return new SolicitudLiquidacionComision(transaccionId, ordenId, 10,
                 new BigDecimal("100.00"), LadoOrden.COMPRA, INSTANTE, false, usuarioId);
     }
 
-    private LiquidarComisionService servicio(UUID comisionista, AuditoriaEnMemoriaAdapter auditoria) {
-        AccesoComisionistaPort accesos = new AccesoComisionistaPort() {
-            @Override
-            public boolean puedeAcceder(UUID comisionistaId, UUID inversionistaId) {
-                return comisionista != null && comisionista.equals(comisionistaId);
-            }
-
-            @Override
-            public Optional<UUID> comisionistaVigenteDe(UUID inversionistaId) {
-                return Optional.ofNullable(comisionista);
-            }
-        };
+    private LiquidarComisionService servicio(AuditoriaEnMemoriaAdapter auditoria) {
         TrazabilidadPort trazas = () -> TRAZA;
-        return new LiquidarComisionService(repositorio, new ParametrosSistemaMemoriaAdapter(), accesos,
+        return new LiquidarComisionService(repositorio, new ParametrosSistemaMemoriaAdapter(),
                 new CalculadoraComision(), new TransaccionLocalAdapter(), RELOJ,
                 new RegistradorAuditoria(auditoria, trazas, RELOJ), trazas);
     }

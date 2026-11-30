@@ -8,6 +8,13 @@ import java.util.UUID;
 /** Persistencia de comisiones liquidadas (SCRUM-45). */
 public interface ComisionLiquidacionRepositoryPort {
 
+    /** Identidades tal como quedaron grabadas en la orden, no como estén hoy en la asignación. */
+    record DatosOrdenComision(UUID inversionistaId, UUID comisionistaId) {
+    }
+
+    /** Datos de la orden; vacío si la orden no existe. */
+    Optional<DatosOrdenComision> buscarDatosOrden(UUID ordenId);
+
     /** Comisión persistida para la transacción, si ya se liquidó. */
     Optional<ComisionLiquidada> buscarPorTransaccion(UUID transaccionId);
 

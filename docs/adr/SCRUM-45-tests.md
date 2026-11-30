@@ -1,7 +1,7 @@
 # SCRUM-45 — Matriz criterio → test
 
 Tests JUnit 5 + AssertJ. Los unitarios usan `Clock.fixed`, un `TrazabilidadPort` fijo y fakes de
-`ParametrosPort`, `AccesoComisionistaPort` y del repositorio; la persistencia real se valida con
+`ParametrosPort` y del repositorio; la persistencia real se valida con
 PostgreSQL/Testcontainers extendiendo `PostgresIntegrationSupport`. No se usan credenciales ni
 llamadas externas.
 
@@ -12,17 +12,19 @@ PostgreSQL/Testcontainers (debe figurar en el guard de `.github/workflows/ci.yml
 |---|---|---|---|---|
 | `configuracionExisteCasoDeUsoDeLiquidacion` | C1 | Contexto `test`, sin base de datos | Un bean de `LiquidarComisionUseCase` y uno de `ComisionLiquidacionRepositoryPort` | CTX |
 | `transaccionInexistenteSeRechazaSinPersistirNiAuditar` | C2 | Repositorio fake sin la transacción | `ValidacionException("transaccion", ...)`; sin fila ni auditoría | U |
-| `ejecucionSimuladaNoGeneraComision` | C3 | `SolicitudLiquidacionComision.simulada=true` | Rechazo antes de consultar comisionista; sin fila ni auditoría | U |
+| `ejecucionSimuladaNoGeneraComision` | C3 | `SolicitudLiquidacionComision.simulada=true` | Rechazo antes de leer la orden; sin fila ni auditoría | U |
 | `transaccionSimuladaEnBaseSeRechazaAunqueElLlamadorDigaLoContrario` | C2, C3 | BD marca `simulada=TRUE`, solicitud dice `false` | `ValidacionException(\"transaccion\", ...)`; sin fila ni auditoría | U |
 | `ordenDistintaALaDeLaTransaccionSeRechaza` | C2 | `ordenId` no coincide con `transaccion.orden_id` | `ValidacionException(\"transaccion\", ...)`; sin fila ni auditoría | U |
-| `sinComisionistaTodaLaComisionEsParaLaPlataforma` | C4, I4 | `comisionistaVigenteDe` vacío, 2% sobre 100 × 10 | Total 20.00 = plataforma 20.00 + comisionista 0.00 | U |
-| `conComisionistaReparteSegunParametro` | C5, I4 | Comisionista vigente, reparto plataforma 60% | 12.00 + 8.00 = 20.00 con `comisionista_id` | U |
+| `sinComisionistaTodaLaComisionEsParaLaPlataforma` | C4, I4 | Orden sin comisionista, 2% sobre 100 × 10 | Total 20.00 = plataforma 20.00 + comisionista 0.00 | U |
+| `conComisionistaReparteSegunParametro` | C5, I4 | Orden con comisionista, reparto plataforma 60% | 12.00 + 8.00 = 20.00 con `comisionista_id` | U |
 | `importesSumanElTotalConResiduo` | C6 | Total 875.50, comisión 2% | 17.51 = 10.51 + 7.00, sin pérdida por redondeo | U |
 | `usaPreYCantidadRealesDeLaTransaccion` | C7 | Cantidad ejecutada 4, precio 175.50 | Total 702.00; no se usa la cantidad simulada | U |
 | `segundaLiquidacionNoCreaOtraComisionNiOtraAuditoria` | C8, C25 | Dos liquidaciones de la misma transacción | Segunda `nueva=false`, resultado igual, una fila, una auditoría | U |
 | `dosHilosConcurrentesSoloUnaComision` | C9 | Dos hilos con `CountDownLatch` | Una fila, una auditoría, mismos importes y trace en ambas respuestas | U |
 | `reintentoConservaTraceIdYLiquidadaEn` | C10, C15 | Segunda liquidación con otro trace y otro reloj | `traceId` y `liquidadaEn` originales; sin auditoría nueva | U |
-| `comisionistaVigenteSeResuelveDesdeElPuerto` | C11 | `inversionistaId` con comisionista vigente | El puerto recibe ese id y su UUID se persiste | U |
+| `comisionistaSeLeeDeLaOrdenSnapshot` | C11 | Orden con comisionista snapshotado | El UUID de la orden se persiste y reparte | U |
+| `ordenSinComisionistaNoReparteAunqueElInversionistaTengaUno` | C11 | Orden directa con asignación vigente posterior | Comisionista nulo, plataforma se queda el total | U |
+| `ordenInexistenteSeRechaza` | C11 | Orden no registrada en el repositorio | `ValidacionException("orden", ...)`, sin fila | U |
 | `detalleDeAuditoriaConservaImportesYComisionista` | C12 | Liquidación con comisionista | Detalle con porcentaje, importes, transacción, orden y comisionista | U |
 | `redondeoMonetarioUsaDosDecimales` | C13 | Precio 175.005, cantidad 1 | Importes con escala 2 y `HALF_UP` | U |
 | `horaDeLiquidacionVieneDelReloj` | C14 | `Clock.fixed(2026-11-29T10:15:30Z)` | `liquidadaEn` es ese instante | U |
@@ -36,7 +38,8 @@ PostgreSQL/Testcontainers (debe figurar en el guard de `.github/workflows/ci.yml
 | `restriccionesGarantizanSumaExacta` | C6 | UPDATE que rompe `monto_total = plataforma + comisionista` | `DataAccessException` | PG |
 | `reintentoConservaLiquidadaEnYTraceId` | C10, C15, C23 | Segundo `guardar` con otro trace y otra hora | Fila original intacta | PG |
 | `comisionSinComisionistaExigeMontoComisionistaCero` | C4, C28 | INSERT sin comisionista con residual 0.01 | `DataAccessException`; con 0.00 se acepta | PG |
-| `liquidacionConComisionistaPersisteElDetalle` | C5, C12 | INSERT con comisionista vigente | Columnas de importes, porcentaje, `liquidada_en` y `trace_id` | PG |
+| `liquidacionConComisionistaPersisteElDetalle` | C5, C12 | Orden con `comisionista_id` | Columnas de importes, porcentaje, `liquidada_en` y `trace_id` | PG |
+| `ordenDirectaIgnoraLaAsignacionVigenteDelInversionista` / `datosDeLaOrdenSeLeenDelSnapshotAunqueElInversionistaCambieDeComisionista` | C11 | Asignación vigente creada después de la orden | La liquidación usa solo el snapshot de la orden | PG |
 | `comisionRequiereTransaccionExistente` | C27 | INSERT con `transaccion_id` aleatorio | `DataAccessException` por FK | PG |
 | `comisionTieneTraceIdTrasV18` | C19, C30 | Flyway aplica V18 sobre `main` | Las columnas `comision.trace_id` y `comision.orden_id` existen, admiten NULL y un INSERT sin ellas sigue funcionando | PG |
 | `filaHeredadaSinDetalleSeDevuelveSinFallar` | C30 | Comisión previa sin `orden_id`, `liquidada_en` ni `trace_id` | Reintento devuelve `nueva=false` sin excepción ni auditoría; la orden del resultado viene de la solicitud | U |
