@@ -99,10 +99,11 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son nueve. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son diez. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
-`NotificacionesPostgresIntegrationTest` y `CuentaFondosPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest` y
+`SuscripcionesPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -332,7 +333,11 @@ El módulo `suscripciones` cobra el plan premium con Stripe Checkout en modo `su
   `{suscripcion, urlPago, expiraEn}` y el front redirige a `urlPago`. Repetir con el mismo plan
   retoma la sesión abierta; otro plan cancela la pendiente anterior. Con una `ACTIVA` responde
   `409 SUSCRIPCION_ACTIVA`; si la sesión ya se pagó y falta el aviso, `409 PAGO_EN_PROCESO`; si
-  Stripe falla, `502 PASARELA_NO_DISPONIBLE`.
+  Stripe falla, `502 PASARELA_NO_DISPONIBLE`. La fila `PENDIENTE` se guarda (y se audita) solo
+  después de que Stripe crea la sesión, así que un fallo al crearla no deja una pendiente huérfana.
+  Al retomar una pendiente, solo una sesión vencida o inexistente en Stripe (`404 resource_missing`)
+  se descarta para empezar otra; un error transitorio al consultarla responde `502` sin cancelar
+  nada, porque la sesión podría estar pagada.
 - **Webhook:** `POST /api/v1/suscripciones/stripe/webhook` verifica `Stripe-Signature` con
   `STRIPE_WEBHOOK_SECRET_SUSCRIPCIONES` (vacío = `STRIPE_WEBHOOK_SECRET`, que es lo que pasa con
   `stripe listen`). En el panel de Stripe se registra como otro endpoint con los eventos

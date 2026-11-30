@@ -19,6 +19,7 @@ import co.edu.udistrital.accionesud.suscripciones.application.port.out.Suscripci
 import co.edu.udistrital.accionesud.suscripciones.domain.exception.InversionistaNoEncontradoException;
 import co.edu.udistrital.accionesud.suscripciones.domain.exception.PagoEnProcesoException;
 import co.edu.udistrital.accionesud.suscripciones.domain.exception.PasarelaSuscripcionesNoConfiguradaException;
+import co.edu.udistrital.accionesud.suscripciones.domain.exception.PasarelaSuscripcionesNoDisponibleException;
 import co.edu.udistrital.accionesud.suscripciones.domain.exception.PlanNoEncontradoException;
 import co.edu.udistrital.accionesud.suscripciones.domain.exception.SuscripcionYaActivaException;
 import co.edu.udistrital.accionesud.suscripciones.domain.model.EstadoSuscripcion;
@@ -98,8 +99,11 @@ public class SuscripcionesService implements GestionarSuscripcionUseCase, Proces
         Plan plan = repositorio.planActivo(codigoPlan.trim().toUpperCase(Locale.ROOT))
                 .orElseThrow(PlanNoEncontradoException::new);
 
-        Suscripcion pendiente = prepararPendiente(inversionistaId, plan);
-        if (pendiente.sesionPagoId() != null) {
+        Preparacion preparada = prepararPendiente(inversionistaId, plan);
+        Suscripcion pendiente = preparada.suscripcion();
+        if (preparada.guardada() && pendiente.sesionPagoId() != null) {
+            // Un error transitorio de Stripe al consultar se propaga (502): no se cancela una
+            // PENDIENTE que podría estar pagada. Solo una sesión vencida o inexistente se descarta.
             Optional<SesionCheckout> previa = pasarela.consultarSesion(pendiente.sesionPagoId());
             if (previa.isPresent() && previa.get().estado() == EstadoSesion.ABIERTA) {
                 return new CheckoutSuscripcion(pendiente, previa.get().url(), previa.get().expiraEn());
@@ -107,24 +111,47 @@ public class SuscripcionesService implements GestionarSuscripcionUseCase, Proces
             if (previa.isPresent() && previa.get().estado() == EstadoSesion.COMPLETADA) {
                 throw new PagoEnProcesoException();
             }
-            // Vencida o desconocida: se descarta y se empieza con otra suscripción (otra clave).
             cancelarPendiente(pendiente.id(), "SESION_DE_PAGO_VENCIDA");
-            pendiente = prepararPendiente(inversionistaId, plan);
+            preparada = prepararPendiente(inversionistaId, plan);
+            pendiente = preparada.suscripcion();
         }
 
-        SesionCheckout sesion = pasarela.crearSesion(new SolicitudCheckout(pendiente.id(), inversionistaId,
-                plan.nombre(), plan.periodo().intervaloStripe(), plan.precio(), plan.moneda()));
+        SesionCheckout sesion;
+        try {
+            sesion = pasarela.crearSesion(new SolicitudCheckout(pendiente.id(), inversionistaId,
+                    plan.nombre(), plan.periodo().intervaloStripe(), plan.precio(), plan.moneda()));
+        } catch (PasarelaSuscripcionesNoDisponibleException e) {
+            // Una nueva todavía no se guardó, así que no queda nada; una ya guardada se termina.
+            if (preparada.guardada()) {
+                cancelarPendiente(pendiente.id(), "FALLO_PASARELA");
+            }
+            throw e;
+        }
         Suscripcion conSesion = pendiente.conSesion(sesion.id());
+        if (!preparada.guardada()) {
+            return registrarNueva(conSesion, sesion);
+        }
         transaccion.enTransaccion(() -> repositorio.bloquear(conSesion.id())
                 .filter(s -> s.estado() == EstadoSuscripcion.PENDIENTE)
                 .ifPresent(s -> repositorio.actualizar(s.conSesion(sesion.id()))));
         return new CheckoutSuscripcion(conSesion, sesion.url(), sesion.expiraEn());
     }
 
-    /** La PENDIENTE del mismo plan se retoma; la de otro plan se cancela; con una ACTIVA no se paga. */
-    private Suscripcion prepararPendiente(UUID inversionistaId, Plan plan) {
+    /**
+     * @param guardada {@code false} si es una suscripción nueva que solo existe en memoria: se
+     *                 guarda (y se audita) después de que Stripe cree la sesión.
+     */
+    private record Preparacion(Suscripcion suscripcion, boolean guardada) {
+    }
+
+    /**
+     * La PENDIENTE del mismo plan se retoma; la de otro plan se cancela; con una ACTIVA no se paga.
+     * Una suscripción nueva no se guarda aquí: su id (clave de idempotencia en Stripe) se genera en
+     * memoria y la fila se crea solo cuando ya existe la sesión de pago.
+     */
+    private Preparacion prepararPendiente(UUID inversionistaId, Plan plan) {
         String[] sesionAnterior = new String[1];
-        Suscripcion pendiente = transaccion.enTransaccion(() -> {
+        Preparacion preparada = transaccion.enTransaccion(() -> {
             if (!repositorio.bloquearInversionista(inversionistaId)) {
                 throw new InversionistaNoEncontradoException();
             }
@@ -135,19 +162,38 @@ public class SuscripcionesService implements GestionarSuscripcionUseCase, Proces
                     throw new SuscripcionYaActivaException();
                 }
                 if (actual.plan().codigo().equals(plan.codigo())) {
-                    return actual;
+                    return new Preparacion(actual, true);
                 }
                 sesionAnterior[0] = actual.sesionPagoId();
                 terminar(actual, "CAMBIO_DE_PLAN");
             }
-            Suscripcion nueva = Suscripcion.pendiente(inversionistaId, plan, reloj.instant());
-            repositorio.guardar(nueva);
-            auditoria.exitoso(inversionistaId, "SUSCRIPCION_PAGO_INICIADO", ENTIDAD, nueva.id().toString(),
-                    Map.of("plan", plan.codigo()));
-            return nueva;
+            return new Preparacion(Suscripcion.pendiente(inversionistaId, plan, reloj.instant()), false);
         });
         expirarSinFallar(sesionAnterior[0]);
-        return pendiente;
+        return preparada;
+    }
+
+    /** Guarda y audita la suscripción nueva ya con su sesión de pago. */
+    private CheckoutSuscripcion registrarNueva(Suscripcion conSesion, SesionCheckout sesion) {
+        UUID inversionistaId = conSesion.inversionistaId();
+        boolean guardada = transaccion.enTransaccion(() -> {
+            if (!repositorio.bloquearInversionista(inversionistaId)) {
+                throw new InversionistaNoEncontradoException();
+            }
+            if (repositorio.vigenteDe(inversionistaId).isPresent()) {
+                // Otra solicitud simultánea ya dejó una suscripción vigente.
+                return false;
+            }
+            repositorio.guardar(conSesion);
+            auditoria.exitoso(inversionistaId, "SUSCRIPCION_PAGO_INICIADO", ENTIDAD, conSesion.id().toString(),
+                    Map.of("plan", conSesion.plan().codigo()));
+            return true;
+        });
+        if (!guardada) {
+            expirarSinFallar(sesion.id());
+            throw new PagoEnProcesoException();
+        }
+        return new CheckoutSuscripcion(conSesion, sesion.url(), sesion.expiraEn());
     }
 
     private void cancelarPendiente(UUID suscripcionId, String motivo) {

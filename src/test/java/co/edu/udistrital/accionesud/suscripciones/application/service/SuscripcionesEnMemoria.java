@@ -39,6 +39,8 @@ class SuscripcionesEnMemoria implements SuscripcionesRepositoryPort, PasarelaSus
     final List<String> canceladasEnStripe = new ArrayList<>();
     final List<String> expiradas = new ArrayList<>();
     RuntimeException fallaAlCancelar;
+    RuntimeException fallaAlCrear;
+    RuntimeException fallaAlConsultar;
 
     // ------------------------------------------------------------------ repositorio
 
@@ -118,6 +120,9 @@ class SuscripcionesEnMemoria implements SuscripcionesRepositoryPort, PasarelaSus
 
     @Override
     public SesionCheckout crearSesion(SolicitudCheckout solicitud) {
+        if (fallaAlCrear != null) {
+            throw fallaAlCrear;
+        }
         sesionesCreadas.add(solicitud);
         String id = "cs_" + solicitud.suscripcionId();
         sesiones.putIfAbsent(id, EstadoSesion.ABIERTA);
@@ -127,6 +132,9 @@ class SuscripcionesEnMemoria implements SuscripcionesRepositoryPort, PasarelaSus
 
     @Override
     public Optional<SesionCheckout> consultarSesion(String sesionId) {
+        if (fallaAlConsultar != null) {
+            throw fallaAlConsultar;
+        }
         return Optional.ofNullable(sesiones.get(sesionId)).map(estado -> new SesionCheckout(sesionId,
                 estado == EstadoSesion.ABIERTA ? "https://checkout.stripe.test/" + sesionId : null, null, estado));
     }

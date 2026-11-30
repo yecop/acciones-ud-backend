@@ -232,6 +232,15 @@ class SuscripcionesPostgresIntegrationTest extends PostgresSpringSupport {
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.codigo").value("PASARELA_NO_DISPONIBLE"));
         assertThat(premium.esPremium(laura)).isFalse();
+        // No queda una PENDIENTE huérfana ocupando el lugar ni auditoría de un pago que no empezó.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM suscripcion WHERE inversionista_id = ?",
+                Integer.class, laura)).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM auditoria_evento WHERE accion = 'SUSCRIPCION_PAGO_INICIADO' AND actor_id = ?""",
+                Integer.class, laura)).isZero();
+        mvc.perform(get("/api/v1/suscripciones/actual").with(inversionista(laura)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("BASICA"));
     }
 
     @Test
@@ -240,7 +249,9 @@ class SuscripcionesPostgresIntegrationTest extends PostgresSpringSupport {
         mvc.perform(post("/api/v1/suscripciones/stripe/webhook").contentType(MediaType.APPLICATION_JSON)
                         .content(cuerpo).header("Stripe-Signature", "t=1,v1=falsa"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("FIRMA_INVALIDA"));
+                .andExpect(jsonPath("$.codigo").value("FIRMA_INVALIDA"))
+                .andExpect(jsonPath("$.traceId").exists())
+                .andExpect(jsonPath("$.status").value(400));
         mvc.perform(post("/api/v1/suscripciones/stripe/webhook").contentType(MediaType.APPLICATION_JSON)
                         .content(cuerpo))
                 .andExpect(status().isBadRequest());
