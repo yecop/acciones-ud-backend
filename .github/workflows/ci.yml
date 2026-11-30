@@ -57,6 +57,7 @@ jobs:
               "NotificacionesPostgresIntegrationTest",
               "CuentaFondosPostgresIntegrationTest",
               "CanalCorreoMailpitIntegrationTest",
+              "ComisionLiquidacionPostgresIntegrationTest",
               "EjecucionInternacionalPostgresIntegrationTest",
           }
           ejecutadas = set()
