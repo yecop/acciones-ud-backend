@@ -12,7 +12,7 @@ indica claramente que la ejecución fue simulada; **[A]** decisión del ADR.
 ### C1 — Implementa el contrato común del broker [I1, A]
 
 - **QUÉ:** el nuevo adaptador implementa `BrokerOrdenesPort` (`enviar`, `consultar`, `cancelar`).
-- **CUÁNDO:** se activa con `accionesud.integraciones.broker=internacional-simulado`.
+- **CUÁNDO:** se activa con `accionesud.integraciones.broker-internacional=internacional-simulado`.
 - **ENTONCES:** no cambian las firmas del puerto ni los DTOs `Solicitud` / `Respuesta`.
 - **Verificación:** inspección de tipos en tests y aserción de bean activo con la propiedad.
 

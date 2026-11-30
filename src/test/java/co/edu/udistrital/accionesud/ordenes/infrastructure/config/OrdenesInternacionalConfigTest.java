@@ -3,7 +3,9 @@ package co.edu.udistrital.accionesud.ordenes.infrastructure.config;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ProveedorEjecucionesSimuladasPort;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesPorMercadoAdapter;
 import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
+import co.edu.udistrital.accionesud.shared.infrastructure.adapter.out.broker.BrokerOrdenesSimuladoAdapter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,8 +15,8 @@ import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** SCRUM-44: el broker internacional solo se activa por propiedad y comparte una sola instancia. */
-@SpringBootTest(properties = "accionesud.integraciones.broker=internacional-simulado")
+/** SCRUM-44: el lado internacional se activa por su propia propiedad y enruta por mercado. */
+@SpringBootTest(properties = "accionesud.integraciones.broker-internacional=internacional-simulado")
 @ActiveProfiles("test")
 class OrdenesInternacionalConfigTest {
 
@@ -34,16 +36,19 @@ class OrdenesInternacionalConfigTest {
     private EjecutarOrdenInternacionalUseCase casoUso;
 
     @Test
-    void configuracionSeleccionaElAdaptadorInternacional() {
-        assertThat(context.getBeansOfType(BrokerOrdenesPort.class)).hasSize(1);
-        assertThat(broker).isInstanceOf(BrokerOrdenesInternacionalSimuladoAdapter.class);
+    void configuracionSeleccionaElRouterConUnDelegadoPorLado() {
+        assertThat(broker).isInstanceOf(BrokerOrdenesPorMercadoAdapter.class);
+        assertThat(context.getBeansOfType(BrokerOrdenesPort.class).values())
+                .hasSize(3)
+                .contains(broker, adaptador);
+        assertThat(context.getBeansOfType(BrokerOrdenesSimuladoAdapter.class)).hasSize(1);
         assertThat(casoUso).isNotNull();
     }
 
     @Test
-    void configuracionUsaUnaSolaInstanciaDelAdaptador() {
-        assertThat(broker).isSameAs(adaptador);
-        assertThat(ejecuciones).isSameAs(adaptador);
+    void configuracionUsaUnaSolaInstanciaDelRouterParaAmbosPuertos() {
+        assertThat(broker).isSameAs(ejecuciones);
+        assertThat(context.getBean(BrokerOrdenesPorMercadoAdapter.class)).isSameAs(broker);
     }
 
     @Test

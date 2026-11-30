@@ -34,7 +34,7 @@ CRÍTICA tiene decisión explícita y test asociado** en
 | `[C8-MAYOR]` | MAYOR | Una cancelación o rechazo posterior podría sobrescribir un estado final `EJECUTADA`. | **Estados finales no se degradan.** `fijarEstado` y `cancelar` respetan `Estado.esFinal()`. Esto difiere del broker simulado genérico, que sí permite sobrescribir; aquí se decide conservativamente. Ver § *Estados*. |
 | `[C9-MAYOR]` | MAYOR | El traceId de la solicitud podría perderse entre adaptador, auditoría y base. | El caso de uso toma `TrazabilidadPort.traceIdActual()` y lo pasa a ejecución, transacción, auditoría y metadatos del evento. Ver § *Trazabilidad*. |
 | `[C10-MAYOR]` | MAYOR | El mercado cerrado podría interpretarse como «no se puede simular» o, al revés, como ejecución real. | **La simulación es determinista y no depende del reloj de mercado**; se registra `mercadoAbierto` solo como detalle de auditoría. Nunca se afirma que se envió a un mercado real. Ver § *Simulación, no conexión*. |
-| `[C11-MAYOR]` | MAYOR | Un bean `BrokerOrdenesPort` nuevo podría competir con el simulado por defecto y romper `CompartidoIntegrationTest`. | **Selección por propiedad:** `accionesud.integraciones.broker=internacional-simulado` crea el nuevo bean; `simulado` sigue siendo `matchIfMissing=true`. Ver § *Configuración*. |
+| `[C11-MAYOR]` | MAYOR | Un bean `BrokerOrdenesPort` nuevo podría competir con el simulado por defecto y romper `CompartidoIntegrationTest`. | **Una propiedad por lado:** `accionesud.integraciones.broker-internacional=internacional-simulado` crea el delegado internacional y un router `@Primary`; `broker` sigue gobernando NYSE/NASDAQ y `simulado` es `matchIfMissing=true`. Ver § *Configuración*. |
 | `[C12-MAYOR]` | MAYOR | Una partially-filled repetida podría sumar dos veces la misma cantidad. | Un solo fill determinista por orden con id fijo `-1`; `ON CONFLICT DO NOTHING` impide duplicarlo. `PARCIALMENTE_EJECUTADA` es un estado observable, no una fuente de fills adicionales. Ver § *Llenados parciales*. |
 | `[C13-MAYOR]` | MAYOR | El endpoint de simulación actual es de solo lectura; añadir un POST de ejecución sin crear orden dejaría FK rotos. | **Fuera de alcance:** no se añade API REST. El caso de uso recibe un `ordenId` existente; la creación de órdenes pertenece a otro story. Ver § *Alcance*. |
 | `[C14-MAYOR]` | MAYOR | El nombre de la migración podría chocar con la V16 de SCRUM-43 al fusionar ambas ramas. | **Versión no conflictiva:** `V17__ejecucion_internacional_simulada.sql`, sin depender de columnas añadidas por SCRUM-43. Ver § *Migración*. |
@@ -138,14 +138,18 @@ palabra `SIMULADA` para evitar que se interprete como ejecución real.
 ```yaml
 accionesud:
   integraciones:
-    broker: internacional-simulado   # simulado | internacional-simulado
+    broker: ${BROKER_ADAPTER:simulado}                     # EE. UU.: simulado | alpaca (SCRUM-43)
+    broker-internacional: ${BROKER_INTERNACIONAL:simulado} # LSE/TSE/ASX: simulado | internacional-simulado
 ```
 
-`CompartidoBeansConfig` mantiene el broker `simulado` por defecto; `OrdenesBeansConfig` registra el
-adaptador internacional solo cuando la propiedad vale `internacional-simulado`. Ese único bean se
-inyecta como `BrokerOrdenesPort` y como `ProveedorEjecucionesSimuladasPort`, de modo que el fill
-consultado por el caso de uso es exactamente el que produjo `enviar`. No se cambia el contrato ni se
-fuerza el nuevo adaptador en los perfiles `test`, `staging` o `prod`.
+`CompartidoBeansConfig` mantiene el broker `simulado` por defecto para NYSE/NASDAQ; SCRUM-43 activa
+Alpaca con `broker=alpaca`. `OrdenesBeansConfig` registra el adaptador internacional solo cuando
+`broker-internacional=internacional-simulado`, junto con un router `@Primary` que enruta por mercado
+desde la caché de precios: NYSE/NASDAQ al broker de EE. UU. y LSE/TSE/ASX al simulador. Ese router
+es el único bean público y se inyecta como `BrokerOrdenesPort` y como
+`ProveedorEjecucionesSimuladasPort`, de modo que el fill consultado por el caso de uso es exactamente
+el que produjo `enviar`. No se cambia el contrato ni se fuerza el nuevo adaptador en los perfiles
+`test`, `staging` o `prod`.
 
 ## Migración
 

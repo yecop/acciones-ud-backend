@@ -14,6 +14,7 @@ import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInt
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesPorMercadoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.mercado.PrecioSimulacionAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
@@ -30,6 +31,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Clock;
@@ -82,18 +84,29 @@ public class OrdenesBeansConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker",
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker-internacional",
             havingValue = "internacional-simulado")
     public BrokerOrdenesInternacionalSimuladoAdapter brokerOrdenesInternacionalSimuladoAdapter(
             PrecioSimulacionPort precios, TrazabilidadPort trazabilidad) {
         return new BrokerOrdenesInternacionalSimuladoAdapter(precios, Clock.systemUTC(), trazabilidad);
     }
 
-    // Un único bean implementa los dos puertos: registrar el adaptador dos veces crearía
+    // Un único bean público implementa los dos puertos: NYSE/NASDAQ va al broker de EE. UU.
+    // (Alpaca o simulado) y LSE/TSE/ASX al simulador internacional. Ser @Primary evita
     // ambigüedad al inyectar BrokerOrdenesPort o ProveedorEjecucionesSimuladasPort.
+    @Bean
+    @Primary
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker-internacional",
+            havingValue = "internacional-simulado")
+    public BrokerOrdenesPorMercadoAdapter brokerOrdenesPorMercadoAdapter(
+            ObjectProvider<BrokerOrdenesPort> candidatos,
+            BrokerOrdenesInternacionalSimuladoAdapter internacional,
+            PrecioSimulacionPort precios) {
+        return new BrokerOrdenesPorMercadoAdapter(candidatos, internacional, internacional, precios);
+    }
 
     @Bean
-    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker",
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker-internacional",
             havingValue = "internacional-simulado")
     public EjecutarOrdenInternacionalUseCase ejecutarOrdenInternacionalUseCase(
             BrokerOrdenesPort broker, ProveedorEjecucionesSimuladasPort ejecuciones,
