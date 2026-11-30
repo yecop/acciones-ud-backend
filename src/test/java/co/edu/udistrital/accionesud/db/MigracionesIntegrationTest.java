@@ -244,7 +244,8 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
 
         // Postgres admite varios NULL en una columna UNIQUE: otros flujos no se rompen.
         assertEquals(2, jdbc.queryForObject(
-                "SELECT count(*) FROM orden WHERE client_order_id IS NULL", Integer.class));
+                "SELECT count(*) FROM orden WHERE id IN (?, ?) AND client_order_id IS NULL",
+                Integer.class, primera, segunda));
         // El tope lo decide maximo-intentos en aplicación; la BD solo evita negativos.
         assertEquals(1, jdbc.update("UPDATE orden SET intentos_envio = 4 WHERE id = ?", primera));
         assertEquals(4, jdbc.queryForObject(
