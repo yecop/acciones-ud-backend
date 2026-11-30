@@ -58,6 +58,8 @@ jobs:
               "NotificacionesPostgresIntegrationTest",
               "CuentaFondosPostgresIntegrationTest",
               "CanalCorreoMailpitIntegrationTest",
+              "ComisionLiquidacionPostgresIntegrationTest",
+              "EjecucionInternacionalPostgresIntegrationTest",
           }
           ejecutadas = set()
           for ruta in glob.glob("target/surefire-reports/TEST-*.xml"):
