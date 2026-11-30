@@ -74,7 +74,8 @@ ALTER TABLE orden
 
 UPDATE orden SET client_order_id = id::text WHERE client_order_id IS NULL;
 
-ALTER TABLE orden ALTER COLUMN client_order_id SET NOT NULL;
+-- Sin SET NOT NULL: UNIQUE permite varias filas con NULL, así otros flujos (#20/#25/#26)
+-- pueden crear órdenes sin client_order_id. El adaptador Alpaca lo llena al enviar.
 ALTER TABLE orden ADD CONSTRAINT uq_orden_client_order_id UNIQUE (client_order_id);
 CREATE INDEX idx_orden_estado_externo ON orden(estado_externo);
 
@@ -83,8 +84,9 @@ ALTER TABLE orden ADD CONSTRAINT ck_orden_estado_externo
     CHECK (estado_externo IS NULL OR estado_externo IN
     ('new','accepted','partially_filled','filled','canceled','rejected','expired',
      'pending_cancel','stopped','unknown'));
+-- El límite superior lo fija la aplicación (maximo-intentos, configurable).
 ALTER TABLE orden ADD CONSTRAINT ck_orden_intentos_envio
-    CHECK (intentos_envio >= 0 AND intentos_envio <= 3);
+    CHECK (intentos_envio >= 0);
 ```
 
 `intentos_envio`/`ultimo_intento_en` son la corrección `[C8-MAYOR]`: el presupuesto de reintentos
@@ -169,7 +171,7 @@ la orden y solo perdimos la respuesta.
   El reenvío del POST con el **mismo** `client_order_id` y el mismo cuerpo solo se permite si
   `accionesud.integraciones.broker.alpaca.reenvio-incierto=true` (por defecto `false`) **y** han
   pasado `observacion-incierto` (por defecto 5 min) desde el primer POST; aun así, el contador
-  `intentos_envio <= 3` y el GET previo son obligatorios.
+  `intentos_envio < maximo-intentos` (3 por defecto, configurable) y el GET previo son obligatorios.
 - **La consulta falla (429/5xx/timeout):** `[C7-CRÍTICO]` se lanza
   `BrokerOrdenesNoDisponibleException`; **nunca** se devuelve `Optional.empty()`, porque eso
   significaría «404 confirmado» y habilitaría un reenvío. Se deja la orden en `EN_REVISION (8)` con
@@ -258,7 +260,8 @@ tabla sin cambiar la firma del puerto; la verdad completa viaja en `estado_exter
   concurrencia: no sustituyen al lock. En las pruebas unitarias se inyecta `SingleFlightPort`.
 - `[C8-MAYOR]` **Contador persistido.** `intentos_envio` se incrementa *antes* del POST dentro de una
   transacción corta; si el proceso muere, el contador ya quedó grabado. Un `intento` es un POST, no
-  un GET. Si `intentos_envio >= 3`, no hay POST: `EN_REVISION (8)` y reconciliador.
+  un GET. Si `intentos_envio >= maximo-intentos` (3 por defecto, configurable), no hay POST:
+  `EN_REVISION (8)` y reconciliador.
 - `[C6-CRÍTICO]` **Monotonía.** Orden de «fuerza» de estados: terminal (`filled`, `canceled`,
   `rejected`, `expired`, `stopped`) > `partially_filled` > `accepted` > `new` > `unknown`. T2 solo
   avanza; si el estado entrante es de menor fuerza que el persistido, se omite la actualización de
@@ -363,9 +366,12 @@ programa reconciliación.
 | `GET /v2/orders/{id}/fills` `[C4-CRÍTICO]` | WireMock devuelve fills con `id` real; repositorio en memoria aplica `ON CONFLICT DO NOTHING`. | JDBC real: `orden_ejecucion`, `transaccion` (`UNIQUE orden_id`) y `comision`. |
 
 El broker simulado de SCRUM-33 se reemplaza únicamente por el adaptador Alpaca mediante
-`accionesud.integraciones.broker=alpaca` (`@ConditionalOnProperty`), **sin cambiar el contrato**
-`BrokerOrdenesPort`. El valor por defecto `simulado` (`matchIfMissing = true`) se conserva para no
-romper los demás módulos. Los eventos y la auditoría siguen las reglas de SCRUM-33: ocurren dentro
+`accionesud.integraciones.broker=alpaca` (`BROKER_ADAPTER`, `@ConditionalOnProperty`), **sin cambiar
+el contrato** `BrokerOrdenesPort`. Esta propiedad gobierna solo el lado EE. UU. (NYSE/NASDAQ);
+SCRUM-44 usa la hermana `accionesud.integraciones.broker-internacional` (`BROKER_INTERNACIONAL`)
+para LSE/TSE/ASX y enruta por mercado. El valor por defecto `simulado` (`matchIfMissing = true`) se
+conserva para no romper los demás módulos. El bean Alpaca no es `@Primary`: cuando el router
+internacional está activo, ese router es el punto único de entrada. Los eventos y la auditoría siguen las reglas de SCRUM-33: ocurren dentro
 de la transacción de negocio y se entregan/consultan solo tras el commit.
 
 ## Bloqueos

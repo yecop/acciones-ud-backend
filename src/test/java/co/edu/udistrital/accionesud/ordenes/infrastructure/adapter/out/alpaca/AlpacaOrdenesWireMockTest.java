@@ -537,6 +537,9 @@ class AlpacaOrdenesWireMockTest {
         alpaca.stubFor(post(urlEqualTo(RUTA_POST)).willReturn(aResponse().withFixedDelay(300)
                 .withBody(orden("ord-12", "accepted", "0"))));
         getOk("ord-12", "accepted", "0");
+        // La orden ya existe: el lock que se prueba es el del POST (single-flight), no el del
+        // INSERT local, que no es atómico entre hilos en el adaptador en memoria.
+        repositorio.insertar(orden);
         CountDownLatch salida = new CountDownLatch(2);
         AtomicInteger fallos = new AtomicInteger();
 
@@ -715,6 +718,31 @@ class AlpacaOrdenesWireMockTest {
         assertThat(posts()).isEqualTo(2);
         assertThat(repositorio.intentos(idOrden.toString())).isEqualTo(2);
         assertThat(repositorio.primerIntentoEn(idOrden.toString())).isNotNull();
+    }
+
+    @Test
+    void presupuestoDeReintentosEsConfigurableMasAllaDeTres() {
+        AlpacaOrdenesProperties configuracionProduccion = new AlpacaOrdenesProperties();
+        configuracionProduccion.setBaseUrl("https://api.alpaca.markets");
+        configuracionProduccion.setMaximoIntentos(4);
+        configuracionProduccion.validar();
+        assertThat(configuracionProduccion.getMaximoIntentos()).isEqualTo(4);
+
+        config.setReenvioIncierto(true);
+        config.setMaximoIntentos(4);
+        alpaca.stubFor(post(urlEqualTo(RUTA_POST))
+                .willReturn(aResponse().withStatus(503).withBody("{\"code\":\"upstream\",\"message\":\"503\"}")));
+        getNoEncontrada();
+
+        assertThatThrownBy(() -> servicio.enviar(orden))
+                .isInstanceOf(BrokerOrdenesIncertidumbreException.class);
+        // Con la ventana expirada, el reenvío agota los intentos restantes en un solo ciclo.
+        reloj.avanzar(Duration.ofMinutes(6));
+        reiniciarComponentes();
+        assertThatThrownBy(() -> servicio.enviar(orden))
+                .isInstanceOf(BrokerOrdenesNoDisponibleException.class);
+        assertThat(posts()).isEqualTo(4);
+        assertThat(repositorio.intentos(idOrden.toString())).isEqualTo(4);
     }
 
     @Test

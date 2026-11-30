@@ -33,7 +33,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.net.http.HttpClient;
@@ -78,7 +77,6 @@ public class AlpacaOrdenesBeansConfig {
     }
 
     @Bean
-    @Primary
     public AlpacaOrdenesAdapter alpacaOrdenesAdapter(AlpacaOrdenesProperties config, ObjectMapper json,
                                                      OrdenAlpacaRepositoryPort ordenes,
                                                      SingleFlightPort singleFlight,

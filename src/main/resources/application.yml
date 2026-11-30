@@ -69,7 +69,9 @@ accionesud:
       tolerancia-firma-segundos: ${STRIPE_TOLERANCIA_FIRMA_SEGUNDOS:300}
   integraciones:
     pagos: ${PAGOS_PASARELA:deshabilitado}
-    # SCRUM-43: simulado (por defecto) | alpaca. Nunca se conecta a Alpaca real en pruebas.
+    # Lado EE. UU. (NYSE/NASDAQ): SCRUM-43, simulado (por defecto) | alpaca.
+    # SCRUM-44 gestiona LSE/TSE/ASX en `broker-internacional`; una propiedad por lado.
+    # Nunca se conecta a Alpaca real en pruebas.
     broker: ${BROKER_ADAPTER:simulado}
     # Trading de EE. UU. con Alpaca sandbox. Se usa un prefijo hermano de `broker` porque
     # `broker` es un escalar leído por @ConditionalOnProperty. Los secretos solo llegan por env.

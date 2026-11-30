@@ -123,7 +123,8 @@ public class AlpacaOrdenesProperties {
             throw new IllegalStateException(
                     "La configuración base de Alpaca no es válida (se requiere HTTPS sin credenciales en la URL)");
         }
-        if (timeoutMs <= 0 || maximoIntentos < 1 || maximoIntentos > 3 || consultasVerificacion < 1) {
+        // El techo lo elige la operación (3 por defecto); la BD solo exige un contador >= 0.
+        if (timeoutMs <= 0 || maximoIntentos < 1 || consultasVerificacion < 1) {
             throw new IllegalStateException("La configuración de reintentos de Alpaca no es válida");
         }
     }

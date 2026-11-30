@@ -112,7 +112,8 @@ reintento; **[A]** decisión del ADR.
   respetado con techo de 2 s.
 - **CUÁNDO:** fallos transitorios consecutivos.
 - **ENTONCES:** `[C1-CRÍTICO]` por defecto el número de POST es 1 y las esperas son de hasta 3 GET;
-  con `reenvio-incierto=true` el número de POST es como máximo 3 **por orden** (`intentos_envio`,
+  con `reenvio-incierto=true` el número de POST está limitado por `maximo-intentos` (3 por defecto,
+  configurable) **por orden** (`intentos_envio`,
   `[C8-MAYOR]`), la lista de esperas capturadas está dentro de los rangos y no se invoca
   `Thread.sleep` real en pruebas. `[C11-MAYOR]` un `Retry-After` con fecha HTTP superior al techo
   produce cero nuevos intentos en el ciclo.
@@ -182,8 +183,9 @@ reintento; **[A]** decisión del ADR.
 
 ### C17 — Reemplazo del adaptador sin romper el contrato [A, SCRUM-33]
 
-- **QUÉ:** `accionesud.integraciones.broker=alpaca` registra el adaptador Alpaca; sin la propiedad
-  sigue activo el simulado.
+- **QUÉ:** `accionesud.integraciones.broker=alpaca` (`BROKER_ADAPTER`) registra el adaptador Alpaca
+  para NYSE/NASDAQ; sin la propiedad sigue activo el simulado. SCRUM-44 configura LSE/TSE/ASX en
+  `accionesud.integraciones.broker-internacional` (`BROKER_INTERNACIONAL`).
 - **CUÁNDO:** se levanta el contexto con cada configuración.
 - **ENTONCES:** el bean expuesto es `BrokerOrdenesPort` con las mismas firmas; los módulos que usan
   el simulado no cambian.
@@ -266,7 +268,7 @@ Prefijos `[Cn-Sev.]` iguales a los del ADR. Cada criterio crítico tiene test en
 
 - **QUÉ:** `intentos_envio` se graba antes del POST y sobrevive al reinicio.
 - **CUÁNDO:** se detiene y reinicia el adaptador a mitad de los reintentos (con flag activo).
-- **ENTONCES:** el total de POST en todos los procesos es ≤3 y la fila contiene `intentos_envio`,
+- **ENTONCES:** el total de POST en todos los procesos es ≤ `maximo-intentos` (3 por defecto) y la fila contiene `intentos_envio`,
   `ultimo_intento_en` coherentes.
 - **Verificación:** dos instancias del adaptador sobre la misma BD de prueba; conteo WireMock.
 

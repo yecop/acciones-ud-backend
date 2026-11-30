@@ -1,5 +1,7 @@
 -- SCRUM-43: idempotencia ante Alpaca y control de reintentos por orden.
 -- client_order_id = UUID de la orden; nunca se regenera (ni en reintentos ni tras reinicio).
+-- Se deja NULLABLE (con UNIQUE): Postgres permite varios NULL y así las órdenes creadas por otros
+-- flujos (#20, #25, #26) no se rompen; el adaptador Alpaca lo llena al enviar cada orden.
 ALTER TABLE orden
     ADD COLUMN client_order_id VARCHAR(64),
     ADD COLUMN estado_externo VARCHAR(32),
@@ -11,7 +13,7 @@ ALTER TABLE orden
 -- El backfill se hace desde id, nunca desde clave_idempotencia (esa clave es por cuenta).
 UPDATE orden SET client_order_id = id::text WHERE client_order_id IS NULL;
 
-ALTER TABLE orden ALTER COLUMN client_order_id SET NOT NULL;
+-- Sin SET NOT NULL: UNIQUE admite varias filas con NULL.
 ALTER TABLE orden ADD CONSTRAINT uq_orden_client_order_id UNIQUE (client_order_id);
 CREATE INDEX idx_orden_estado_externo ON orden(estado_externo);
 
@@ -20,5 +22,7 @@ ALTER TABLE orden ADD CONSTRAINT ck_orden_estado_externo
     CHECK (estado_externo IS NULL OR estado_externo IN
     ('new','accepted','partially_filled','filled','canceled','rejected','expired',
      'pending_cancel','stopped','unknown'));
+-- El límite superior lo fija la aplicación (accionesud.integraciones.alpaca-ordenes.maximo-intentos),
+-- configurable; la BD solo garantiza que el contador no sea negativo.
 ALTER TABLE orden ADD CONSTRAINT ck_orden_intentos_envio
-    CHECK (intentos_envio >= 0 AND intentos_envio <= 3);
+    CHECK (intentos_envio >= 0);

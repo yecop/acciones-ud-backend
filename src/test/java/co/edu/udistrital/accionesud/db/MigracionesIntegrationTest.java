@@ -215,4 +215,35 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
                         + "VALUES (?, ?, ?, 1, 1, ?, ?, now(), 'COMPRA', 2, ?, ?)",
                 UUID.randomUUID(), cuentaId, accionId, usuarioId, usuarioId, sufijo + "-dup", clientOrderId));
     }
+
+    @Test
+    void v16NoExigeClientOrderIdYDejaElLimiteDeIntentosALAplicacion() {
+        UUID usuarioId = UUID.randomUUID();
+        UUID cuentaId = UUID.randomUUID();
+        UUID primera = UUID.randomUUID();
+        UUID segunda = UUID.randomUUID();
+        String sufijo = UUID.randomUUID().toString();
+
+        jdbc.update("INSERT INTO usuario (id, rol_id, estado_usuario_id, nombre, correo, contrasena_hash) "
+                + "VALUES (?, 1, 1, 'Prueba', ?, 'hash')", usuarioId, sufijo + "@example.test");
+        jdbc.update("INSERT INTO inversionista (usuario_id, nivel_experiencia_id) VALUES (?, 1)", usuarioId);
+        jdbc.update("INSERT INTO cuenta_corretaje (id, inversionista_id) VALUES (?, ?)", cuentaId, usuarioId);
+        Integer accionId = jdbc.queryForObject("SELECT id FROM accion WHERE ticker = 'AAPL'", Integer.class);
+        for (UUID ordenId : List.of(primera, segunda)) {
+            jdbc.update("INSERT INTO orden (id, cuenta_id, accion_id, tipo_orden_id, estado_orden_id, "
+                            + "creada_por_id, lado, cantidad, trace_id) "
+                            + "VALUES (?, ?, ?, 1, 1, ?, 'COMPRA', 2, ?)",
+                    ordenId, cuentaId, accionId, usuarioId, ordenId.toString());
+        }
+
+        // Postgres admite varios NULL en una columna UNIQUE: otros flujos no se rompen.
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM orden WHERE client_order_id IS NULL", Integer.class));
+        // El tope lo decide maximo-intentos en aplicación; la BD solo evita negativos.
+        assertEquals(1, jdbc.update("UPDATE orden SET intentos_envio = 4 WHERE id = ?", primera));
+        assertEquals(4, jdbc.queryForObject(
+                "SELECT intentos_envio FROM orden WHERE id = ?", Integer.class, primera));
+        assertThrows(DataAccessException.class,
+                () -> jdbc.update("UPDATE orden SET intentos_envio = -1 WHERE id = ?", segunda));
+    }
 }
