@@ -99,11 +99,11 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son diez. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son once. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
-`NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest` y
-`SuscripcionesPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
+`SuscripcionesPostgresIntegrationTest` y `SeguimientoPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.

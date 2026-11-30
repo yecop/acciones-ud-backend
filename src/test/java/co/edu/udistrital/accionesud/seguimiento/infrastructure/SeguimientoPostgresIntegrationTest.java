@@ -1,6 +1,7 @@
 package co.edu.udistrital.accionesud.seguimiento.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,6 +12,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import co.edu.udistrital.accionesud.seguimiento.application.port.out.CatalogoPreciosPort;
 import co.edu.udistrital.accionesud.seguimiento.application.service.SeguimientoService;
+import co.edu.udistrital.accionesud.seguimiento.domain.exception.AlertaInactivaException;
+import co.edu.udistrital.accionesud.seguimiento.domain.exception.AlertaYaActivaException;
+import co.edu.udistrital.accionesud.seguimiento.domain.exception.ElementoEliminadoException;
+import co.edu.udistrital.accionesud.seguimiento.domain.exception.ElementoYaActivoException;
+import co.edu.udistrital.accionesud.seguimiento.domain.model.AlertaPrecio;
+import co.edu.udistrital.accionesud.seguimiento.domain.model.CondicionAlerta;
 import co.edu.udistrital.accionesud.seguimiento.infrastructure.adapter.out.persistence.SeguimientoJdbcAdapter;
 import co.edu.udistrital.accionesud.shared.application.port.out.AccesoPremiumPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEventosPort;
@@ -88,6 +95,10 @@ class SeguimientoPostgresIntegrationTest extends PostgresSpringSupport {
     }
 
     private String crearAlerta(String condicion, String precio) throws Exception {
+        // Las alertas solo se crean para acciones activas en la watchlist.
+        jdbc.update("""
+                INSERT INTO lista_observacion_item (inversionista_id, accion_id, agregado_en)
+                SELECT ?, id, now() FROM accion WHERE ticker = 'AAPL' ON CONFLICT DO NOTHING""", laura);
         String respuesta = enviar(post("/api/v1/alertas"), laura,
                 "{\"ticker\":\"AAPL\",\"condicion\":\"" + condicion + "\",\"precioObjetivo\":\"" + precio + "\"}")
                 .andExpect(status().isCreated())
@@ -152,6 +163,36 @@ class SeguimientoPostgresIntegrationTest extends PostgresSpringSupport {
         enviar(patch("/api/v1/alertas/" + id), laura, "{\"activa\":true}")
                 .andExpect(jsonPath("$.activa").value(true))
                 .andExpect(jsonPath("$.precioObjetivo").value("190.00"));
+    }
+
+    @Test
+    void unaAlertaDeUnaAccionFueraDeLaWatchlistResponde404() throws Exception {
+        enviar(post("/api/v1/alertas"), laura,
+                "{\"ticker\":\"MSFT\",\"condicion\":\"POR_ENCIMA\",\"precioObjetivo\":\"100\"}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codigo").value("ELEMENTO_NO_ENCONTRADO"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM alerta_precio WHERE inversionista_id = ?",
+                Integer.class, laura)).isZero();
+    }
+
+    @Test
+    void siUnaInsercionChocaConUnaFilaInactivaSeRespondeSegunSuEstado() {
+        SeguimientoJdbcAdapter repositorio = new SeguimientoJdbcAdapter(jdbc);
+        java.time.Instant ahora = java.time.Instant.now();
+        repositorio.agregar(laura, "AAPL", ahora);
+
+        assertThatThrownBy(() -> repositorio.agregar(laura, "AAPL", ahora))
+                .isInstanceOf(ElementoYaActivoException.class);
+        repositorio.cambiarElemento(laura, "AAPL", false);
+        assertThatThrownBy(() -> repositorio.agregar(laura, "AAPL", ahora))
+                .isInstanceOf(ElementoEliminadoException.class);
+
+        AlertaPrecio alerta = AlertaPrecio.nueva(laura, "AAPL", CondicionAlerta.POR_ENCIMA, new BigDecimal("200"), ahora);
+        repositorio.guardarAlerta(alerta);
+        AlertaPrecio igual = AlertaPrecio.nueva(laura, "AAPL", CondicionAlerta.POR_ENCIMA, new BigDecimal("200"), ahora);
+        assertThatThrownBy(() -> repositorio.guardarAlerta(igual)).isInstanceOf(AlertaYaActivaException.class);
+        repositorio.cambiarAlerta(alerta.id(), false);
+        assertThatThrownBy(() -> repositorio.guardarAlerta(igual)).isInstanceOf(AlertaInactivaException.class);
     }
 
     @Test

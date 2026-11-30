@@ -1,12 +1,14 @@
 package co.edu.udistrital.accionesud.seguimiento.infrastructure.adapter.out.persistence;
 
 import co.edu.udistrital.accionesud.seguimiento.application.port.out.SeguimientoRepositoryPort;
+import co.edu.udistrital.accionesud.seguimiento.domain.exception.AlertaInactivaException;
 import co.edu.udistrital.accionesud.seguimiento.domain.exception.AlertaYaActivaException;
+import co.edu.udistrital.accionesud.seguimiento.domain.exception.ElementoEliminadoException;
+import co.edu.udistrital.accionesud.seguimiento.domain.exception.ElementoNoEncontradoException;
 import co.edu.udistrital.accionesud.seguimiento.domain.exception.ElementoYaActivoException;
 import co.edu.udistrital.accionesud.seguimiento.domain.model.AlertaPrecio;
 import co.edu.udistrital.accionesud.seguimiento.domain.model.CondicionAlerta;
 import co.edu.udistrital.accionesud.seguimiento.domain.model.ElementoWatchlist;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -64,15 +66,22 @@ public class SeguimientoJdbcAdapter implements SeguimientoRepositoryPort {
         return jdbc.query(ELEMENTO + " AND a.ticker = ?", MAPA_ELEMENTO, inversionistaId, ticker).stream().findFirst();
     }
 
+    /**
+     * {@code ON CONFLICT DO NOTHING} en vez de capturar la clave duplicada: así la transacción no
+     * queda abortada y se puede leer la fila con la que chocó para responder el código correcto
+     * ({@code ELEMENTO_ACTIVO} o {@code ELEMENTO_ELIMINADO}).
+     */
     @Override
     public void agregar(UUID inversionistaId, String ticker, Instant ahora) {
-        try {
-            jdbc.update("""
-                    INSERT INTO lista_observacion_item (inversionista_id, accion_id, agregado_en)
-                    SELECT ?, id, ? FROM accion WHERE ticker = ?
-                    """, inversionistaId, Timestamp.from(ahora), ticker);
-        } catch (DuplicateKeyException e) {
-            throw new ElementoYaActivoException();
+        int filas = jdbc.update("""
+                INSERT INTO lista_observacion_item (inversionista_id, accion_id, agregado_en)
+                SELECT ?, id, ? FROM accion WHERE ticker = ?
+                ON CONFLICT DO NOTHING
+                """, inversionistaId, Timestamp.from(ahora), ticker);
+        if (filas == 0) {
+            ElementoWatchlist existente = elemento(inversionistaId, ticker)
+                    .orElseThrow(ElementoNoEncontradoException::new);
+            throw existente.activa() ? new ElementoYaActivoException() : new ElementoEliminadoException();
         }
     }
 
@@ -104,16 +113,20 @@ public class SeguimientoJdbcAdapter implements SeguimientoRepositoryPort {
                 MAPA_ALERTA, inversionistaId, ticker, condicion.name(), umbral).stream().findFirst();
     }
 
+    /** Igual que {@link #agregar}: si choca con otra alerta igual, responde según su estado. */
     @Override
     public void guardarAlerta(AlertaPrecio alerta) {
-        try {
-            jdbc.update("""
-                    INSERT INTO alerta_precio (id, inversionista_id, accion_id, condicion, umbral, activa, creada_en)
-                    SELECT ?, ?, id, ?, ?, ?, ? FROM accion WHERE ticker = ?
-                    """, alerta.id(), alerta.inversionistaId(), alerta.condicion().name(), alerta.umbral(),
-                    alerta.activa(), Timestamp.from(alerta.creadaEn()), alerta.ticker());
-        } catch (DuplicateKeyException e) {
-            throw new AlertaYaActivaException();
+        int filas = jdbc.update("""
+                INSERT INTO alerta_precio (id, inversionista_id, accion_id, condicion, umbral, activa, creada_en)
+                SELECT ?, ?, id, ?, ?, ?, ? FROM accion WHERE ticker = ?
+                ON CONFLICT DO NOTHING
+                """, alerta.id(), alerta.inversionistaId(), alerta.condicion().name(), alerta.umbral(),
+                alerta.activa(), Timestamp.from(alerta.creadaEn()), alerta.ticker());
+        if (filas == 0) {
+            AlertaPrecio existente = alertaConRegla(alerta.inversionistaId(), alerta.ticker(), alerta.condicion(),
+                    alerta.umbral()).orElseThrow(() -> new IllegalStateException(
+                            "No se pudo guardar la alerta de " + alerta.ticker()));
+            throw existente.activa() ? new AlertaYaActivaException() : new AlertaInactivaException();
         }
     }
 

@@ -59,7 +59,12 @@ class SeguimientoServiceTest {
         premium.otorgar(mateo);
     }
 
+    /** Crea la alerta; a un usuario premium se le agrega antes la acción a la watchlist si no estaba. */
     private AlertaPrecio alerta(UUID usuario, String ticker, CondicionAlerta condicion, String precio) {
+        String simbolo = ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        if (premium.esPremium(usuario) && memoria.elemento(usuario, simbolo).isEmpty()) {
+            memoria.agregar(usuario, simbolo, Instant.parse("2026-11-29T14:00:00Z"));
+        }
         return servicio.crear(usuario, ticker, condicion, new BigDecimal(precio));
     }
 
@@ -202,6 +207,44 @@ class SeguimientoServiceTest {
         assertThat(servicio.evaluar()).isZero();
         assertThat(eventos).isEmpty();
         assertThat(memoria.alertasActivas()).hasSize(3);
+    }
+
+    @Test
+    void soloSeCreanAlertasDeAccionesActivasEnLaWatchlist() {
+        assertThatThrownBy(() -> servicio.crear(laura, "AAPL", CondicionAlerta.POR_ENCIMA, new BigDecimal("200")))
+                .isInstanceOf(ElementoNoEncontradoException.class);
+
+        servicio.agregar(laura, "AAPL");
+        servicio.cambiarEstadoElemento(laura, "AAPL", false);
+        assertThatThrownBy(() -> servicio.crear(laura, "AAPL", CondicionAlerta.POR_ENCIMA, new BigDecimal("200")))
+                .isInstanceOf(ElementoNoEncontradoException.class);
+        assertThat(memoria.alertas).isEmpty();
+
+        servicio.cambiarEstadoElemento(laura, "AAPL", true);
+        assertThat(servicio.crear(laura, "AAPL", CondicionAlerta.POR_ENCIMA, new BigDecimal("200")).activa()).isTrue();
+    }
+
+    @Test
+    void siElPremiumSeRevocaEntreLaLecturaYElDisparoNoSeAvisa() {
+        alerta(laura, "AAPL", CondicionAlerta.POR_ENCIMA, "100");
+        memoria.precios.put("AAPL", new PrecioActual(new BigDecimal("500"), false));
+        // Primera consulta (al leer las alertas): premium; la de dentro de la transacción: ya no.
+        AccesoPremiumEnMemoriaAdapter cambiante = new AccesoPremiumEnMemoriaAdapter() {
+            private int consultas;
+
+            @Override
+            public boolean esPremium(UUID usuarioId) {
+                return ++consultas == 1;
+            }
+        };
+        Clock reloj = Clock.fixed(Instant.parse("2026-11-29T15:00:00Z"), ZoneOffset.UTC);
+        SeguimientoService conRevocacion = new SeguimientoService(memoria, memoria, cambiante,
+                new TransaccionLocalAdapter(), new RegistradorAuditoria(auditoria, () -> "trace-alertas", reloj),
+                eventos::add, reloj);
+
+        assertThat(conRevocacion.evaluar()).isZero();
+        assertThat(eventos).isEmpty();
+        assertThat(memoria.alertasActivas()).hasSize(1);
     }
 
     @Test

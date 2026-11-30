@@ -127,6 +127,9 @@ public class SeguimientoService implements GestionarWatchlistUseCase, GestionarA
         String simbolo = tickerDelCatalogo(ticker);
         AlertaPrecio nueva = AlertaPrecio.nueva(inversionistaId, simbolo, condicion, umbral, reloj.instant());
         return transaccion.enTransaccion(() -> {
+            // Solo se crean alertas de acciones que el usuario tiene activas en su watchlist.
+            repositorio.elemento(inversionistaId, simbolo).filter(ElementoWatchlist::activa)
+                    .orElseThrow(ElementoNoEncontradoException::new);
             Optional<AlertaPrecio> existente = repositorio.alertaConRegla(inversionistaId, simbolo, nueva.condicion(),
                     nueva.umbral());
             if (existente.isPresent()) {
@@ -184,6 +187,11 @@ public class SeguimientoService implements GestionarWatchlistUseCase, GestionarA
 
     private boolean disparar(AlertaPrecio alerta, BigDecimal precio) {
         return transaccion.enTransaccion(() -> {
+            // Se vuelve a revisar dentro de la transacción: si la suscripción se canceló después de
+            // la lectura inicial, ya no se avisa.
+            if (!premium.esPremium(alerta.inversionistaId())) {
+                return false;
+            }
             if (!repositorio.marcarDisparada(alerta.id(), reloj.instant())) {
                 return false;
             }
