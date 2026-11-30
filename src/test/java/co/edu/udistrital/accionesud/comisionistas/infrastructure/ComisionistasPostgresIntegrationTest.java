@@ -23,8 +23,13 @@ import co.edu.udistrital.accionesud.support.PostgresSpringSupport;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -292,6 +297,90 @@ class ComisionistasPostgresIntegrationTest extends PostgresSpringSupport {
                 SELECT accion FROM auditoria_evento WHERE entidad = 'ESTRATEGIA_CLIENTE' AND entidad_id = ?
                 ORDER BY id""", String.class, id))
                 .containsExactly("ESTRATEGIA_CREADA", "ESTRATEGIA_ACTUALIZADA");
+    }
+
+    @Test
+    void unComisionistaNoHabilitadoNoVeNiModificaClientesNiEstrategias() throws Exception {
+        asociar(laura, carlos).andExpect(status().isOk());
+        String cuerpo = mockMvc.perform(post("/api/v1/estrategias").with(comisionista(carlos))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clienteId\":\"" + laura + "\",\"nombre\":\"Ingresos\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String estrategia = JsonPath.read(cuerpo, "$.id");
+
+        // Primero se desactiva; luego se reactiva y se vence la certificación.
+        for (String cambio : List.of(
+                "UPDATE comisionista SET activo = FALSE WHERE usuario_id = ?",
+                "UPDATE comisionista SET activo = TRUE, certificado_hasta = current_date - 1 WHERE usuario_id = ?")) {
+            jdbc.update(cambio, carlos);
+
+            mockMvc.perform(get("/api/v1/clientes").with(comisionista(carlos)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
+            mockMvc.perform(get("/api/v1/clientes/" + laura).with(comisionista(carlos)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/v1/estrategias").with(comisionista(carlos)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post("/api/v1/estrategias").with(comisionista(carlos))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"clienteId\":\"" + laura + "\",\"nombre\":\"Otra\"}"))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(patch("/api/v1/estrategias/" + estrategia).with(comisionista(carlos))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"nombre\":\"Cambio\"}"))
+                    .andExpect(status().isForbidden());
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM estrategia_cliente WHERE id = ? AND nombre = 'Ingresos'",
+                Integer.class, UUID.fromString(estrategia))).isEqualTo(1);
+    }
+
+    @Test
+    void repetirLaAsociacionVigenteConLaCertificacionVencidaNoCambiaNada() throws Exception {
+        asociar(laura, carlos).andExpect(status().isOk());
+        jdbc.update("UPDATE comisionista SET certificado_hasta = current_date - 1 WHERE usuario_id = ?", carlos);
+
+        asociar(laura, carlos).andExpect(status().isOk())
+                .andExpect(jsonPath("$.comisionista.id").value(carlos.toString()));
+
+        assertThat(asociacionesVigentes(laura)).isEqualTo(1);
+        assertThat(auditoriaDe(laura)).containsExactly("ASOCIACION_COMISIONISTA_ASIGNADA");
+        // Cambiar a otro comisionista vencido sí se rechaza.
+        jdbc.update("UPDATE comisionista SET certificado_hasta = current_date - 1 WHERE usuario_id = ?", andrea);
+        asociar(laura, andrea).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.codigo").value("COMISIONISTA_NO_HABILITADO"));
+    }
+
+    @Test
+    void dosAsociacionesSimultaneasDejanUnaSolaRelacionVigenteYAuditoriaCoherente() throws Exception {
+        ExecutorService hilos = Executors.newFixedThreadPool(2);
+        CountDownLatch salida = new CountDownLatch(1);
+        try {
+            List<Future<Integer>> resultados = new ArrayList<>();
+            for (UUID comisionista : List.of(carlos, andrea)) {
+                resultados.add(hilos.submit(() -> {
+                    salida.await();
+                    return asociar(laura, comisionista).andReturn().getResponse().getStatus();
+                }));
+            }
+            salida.countDown();
+            for (Future<Integer> resultado : resultados) {
+                assertThat(resultado.get()).isEqualTo(200);
+            }
+        } finally {
+            hilos.shutdownNow();
+        }
+
+        assertThat(asociacionesVigentes(laura)).isEqualTo(1);
+        Integer total = jdbc.queryForObject("SELECT count(*) FROM asignacion_comisionista WHERE inversionista_id = ?",
+                Integer.class, laura);
+        Integer finalizadas = jdbc.queryForObject("""
+                SELECT count(*) FROM asignacion_comisionista WHERE inversionista_id = ? AND finalizada_en IS NOT NULL""",
+                Integer.class, laura);
+        // Una se asignó y la otra la reemplazó: 2 asignaciones, 1 finalizada, y la auditoría las refleja igual.
+        assertThat(total).isEqualTo(2);
+        assertThat(finalizadas).isEqualTo(1);
+        assertThat(auditoriaDe(laura)).containsExactly("ASOCIACION_COMISIONISTA_ASIGNADA",
+                "ASOCIACION_COMISIONISTA_FINALIZADA", "ASOCIACION_COMISIONISTA_ASIGNADA");
     }
 
     // ------------------------------------------------------------------ atomicidad

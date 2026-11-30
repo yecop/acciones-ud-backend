@@ -99,10 +99,11 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son nueve. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son diez. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
-`NotificacionesPostgresIntegrationTest` y `CuentaFondosPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest` y
+`ComisionistasPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -346,9 +347,17 @@ tiene como máximo un comisionista vigente (`finalizada_en IS NULL`, índice ún
 - **Estrategias:** pertenecen a la relación con un cliente. `POST /api/v1/estrategias
   {clienteId, nombre, descripcion?}` (201), `PATCH /api/v1/estrategias/{id} {nombre?,
   descripcion?, estado?}` y `GET /api/v1/estrategias?clienteId=&estado=ACTIVA|ARCHIVADA`. No se
-  borran: se archivan. El nombre es único por cliente (`409 ESTRATEGIA_DUPLICADA`). Cuando la
+  borran: se archivan. El nombre es único dentro de la relación vigente con ese cliente
+  (`409 ESTRATEGIA_DUPLICADA`; `UNIQUE (asignacion_id, nombre)` de V14): si el cliente cambia de
+  comisionista, la nueva relación empieza sin estrategias y puede reutilizar el nombre. Cuando la
   relación termina dejan de ser visibles para ese comisionista (`404 ESTRATEGIA_NO_ENCONTRADA`).
   Crear y modificar también se audita (`ESTRATEGIA_CREADA` / `ESTRATEGIA_ACTUALIZADA`).
+- **Comisionista no habilitado:** si el comisionista queda inactivo, su usuario deja de estar
+  `ACTIVO` o su certificación vence, sus endpoints de clientes y estrategias responden
+  `403 ACCESO_DENEGADO` (mismo criterio que `AccesoComisionistaPort`). Repetir con `PUT` la
+  asociación que ya está vigente no cambia nada y responde `200`, aunque la certificación haya
+  vencido después; asociarse a un comisionista no habilitado sí responde
+  `422 COMISIONISTA_NO_HABILITADO`.
 
 ## Datos de mercado con cache (SCRUM-24)
 

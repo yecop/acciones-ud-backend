@@ -20,6 +20,7 @@ import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEvento
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import co.edu.udistrital.accionesud.shared.domain.evento.Eventos;
+import co.edu.udistrital.accionesud.shared.domain.exception.AccesoDenegadoException;
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 
 import java.time.Clock;
@@ -86,12 +87,14 @@ public class ComisionistasService
             }
             Comisionista comisionista = repositorio.buscarComisionista(comisionistaId)
                     .orElseThrow(ComisionistaNoEncontradoException::new);
-            if (!comisionista.habilitadoEn(LocalDate.now(reloj))) {
-                throw new ComisionistaNoHabilitadoException();
-            }
             Optional<Asociacion> anterior = repositorio.asociacionVigente(inversionistaId);
+            // Repetir la asociación vigente no cambia nada, así que no se vuelve a exigir la
+            // habilitación: el PUT es idempotente aunque la certificación haya vencido después.
             if (anterior.isPresent() && anterior.get().comisionistaId().equals(comisionistaId)) {
                 return new AsociacionVigente(anterior.get(), comisionista);
+            }
+            if (!comisionista.habilitadoEn(LocalDate.now(reloj))) {
+                throw new ComisionistaNoHabilitadoException();
             }
             Instant ahora = reloj.instant();
             anterior.ifPresent(a -> terminar(a, inversionistaId, ahora, "CAMBIO_DE_COMISIONISTA"));
@@ -149,12 +152,27 @@ public class ComisionistasService
     @Override
     public Pagina<Cliente> listarClientes(UUID comisionistaId, int pagina, int tamano) {
         Pagina.validar(pagina, tamano);
+        exigirHabilitado(comisionistaId);
         return repositorio.clientesDe(comisionistaId, pagina, tamano);
     }
 
     @Override
     public Cliente obtenerCliente(UUID comisionistaId, UUID clienteId) {
+        exigirHabilitado(comisionistaId);
         return repositorio.clienteDe(comisionistaId, clienteId).orElseThrow(ClienteNoEncontradoException::new);
+    }
+
+    /**
+     * Un comisionista inactivo, con el usuario suspendido o con la certificación vencida no ve ni
+     * modifica clientes ni estrategias (mismo criterio que {@code AccesoComisionistaPort}).
+     */
+    private void exigirHabilitado(UUID comisionistaId) {
+        boolean habilitado = comisionistaId != null && repositorio.buscarComisionista(comisionistaId)
+                .map(c -> c.habilitadoEn(LocalDate.now(reloj)))
+                .orElse(false);
+        if (!habilitado) {
+            throw new AccesoDenegadoException("El comisionista no está activo o su certificación no está vigente");
+        }
     }
 
     // ------------------------------------------------------------------ estrategias
@@ -163,6 +181,7 @@ public class ComisionistasService
     public Pagina<Estrategia> listar(UUID comisionistaId, UUID clienteId, EstadoEstrategia estado,
                                      int pagina, int tamano) {
         Pagina.validar(pagina, tamano);
+        exigirHabilitado(comisionistaId);
         return repositorio.estrategiasDe(comisionistaId, clienteId, estado, pagina, tamano);
     }
 
@@ -171,6 +190,7 @@ public class ComisionistasService
         if (clienteId == null) {
             throw new ValidacionException("clienteId", "es obligatorio");
         }
+        exigirHabilitado(comisionistaId);
         return transaccion.enTransaccion(() -> {
             Asociacion asociacion = repositorio.asociacionVigente(clienteId)
                     .filter(a -> a.comisionistaId().equals(comisionistaId))
@@ -187,6 +207,7 @@ public class ComisionistasService
     @Override
     public Estrategia actualizar(UUID comisionistaId, UUID estrategiaId, String nombre, String descripcion,
                                  EstadoEstrategia estado) {
+        exigirHabilitado(comisionistaId);
         return transaccion.enTransaccion(() -> {
             Estrategia actual = repositorio.estrategiaDe(comisionistaId, estrategiaId)
                     .orElseThrow(EstrategiaNoEncontradaException::new);
