@@ -68,7 +68,8 @@ viajan como texto para no acoplar a los consumidores con los enums de cada módu
 Los adaptadores simulados se activan por defecto con estas propiedades:
 
 ```properties
-accionesud.integraciones.broker=simulado        # SCRUM-43 registra el suyo con =alpaca
+accionesud.integraciones.broker=simulado              # SCRUM-43 (EE. UU.): =alpaca
+accionesud.integraciones.broker-internacional=simulado # SCRUM-44 (LSE/TSE/ASX): =internacional-simulado
 accionesud.integraciones.premium=simulado       # SCRUM-54 con =stripe
 accionesud.integraciones.premium-usuarios=      # UUIDs premium en el simulado (separados por coma)
 accionesud.integraciones.comisionistas=memoria  # SCRUM-52 con =jdbc
