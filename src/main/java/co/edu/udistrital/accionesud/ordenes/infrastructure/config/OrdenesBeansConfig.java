@@ -6,6 +6,8 @@ import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarEstadoM
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.LiquidarComisionUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.CrearOrdenUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ComisionLiquidacionRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.EjecucionInternacionalRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
@@ -15,6 +17,11 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.ProveedorEjecuc
 import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInternacionalService;
 import co.edu.udistrital.accionesud.ordenes.application.service.LiquidarComisionService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
+import co.edu.udistrital.accionesud.ordenes.application.service.CrearOrdenService;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesJdbcAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesEnMemoriaAdapter;
+import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesPorMercadoAdapter;
@@ -29,8 +36,6 @@ import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persisten
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
 import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEventosPort;
-import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
-import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -76,6 +81,18 @@ public class OrdenesBeansConfig {
                                                    CalculadoraComision calculadora,
                                                    PosicionDisponiblePort posiciones) {
         return new SimularOrdenService(precios, parametros, saldos, calculadora, posiciones);
+    }
+
+    @Bean
+    public OrdenesPort ordenesPort(ObjectProvider<JdbcTemplate> plantillas) {
+        JdbcTemplate jdbc = plantillas.getIfUnique();
+        return jdbc == null ? new OrdenesEnMemoriaAdapter() : new OrdenesJdbcAdapter(jdbc);
+    }
+
+    @Bean
+    public CrearOrdenUseCase crearOrdenUseCase(SimularOrdenUseCase simulador, OrdenesPort ordenes,
+                                               TransaccionPort transaccion, TrazabilidadPort trazabilidad) {
+        return new CrearOrdenService(simulador, ordenes, transaccion, trazabilidad);
     }
 
     // ------------------------------------------------------------------ SCRUM-45

@@ -10,8 +10,9 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacio
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.domain.model.ComisionCalculada;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
-import co.edu.udistrital.accionesud.ordenes.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
+import co.edu.udistrital.accionesud.ordenes.domain.service.ValidadorPrecioOrden;
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 
 import java.math.BigDecimal;
@@ -55,6 +56,7 @@ public class SimularOrdenService implements SimularOrdenUseCase {
             }
             case LIMIT -> precioLimite;
             case STOP_LOSS, TAKE_PROFIT -> precioStop;
+            case TRAILING_STOP -> throw new ValidacionException("tipo", tipo.name() + " no está disponible por ahora");
         };
         BigDecimal porcentaje = parametros.obtenerDecimal(PORCENTAJE + "." + precio.mercadoCodigo())
                 .or(() -> parametros.obtenerDecimal(PORCENTAJE))
@@ -85,15 +87,12 @@ public class SimularOrdenService implements SimularOrdenUseCase {
         if (tipo == null) {
             throw new ValidacionException("tipo", "es obligatorio");
         }
+        if (!tipo.habilitado()) {
+            throw new ValidacionException("tipo", tipo.name() + " no está disponible por ahora");
+        }
         if (cantidad < 1) {
             throw new ValidacionException("cantidad", "debe ser al menos 1");
         }
-        if (tipo == TipoOrden.LIMIT && (precioLimite == null || precioLimite.signum() <= 0)) {
-            throw new ValidacionException("precioLimite", "es obligatorio y debe ser mayor que 0 para LIMIT");
-        }
-        if ((tipo == TipoOrden.STOP_LOSS || tipo == TipoOrden.TAKE_PROFIT)
-                && (precioStop == null || precioStop.signum() <= 0)) {
-            throw new ValidacionException("precioStop", "es obligatorio y debe ser mayor que 0 para este tipo");
-        }
+        ValidadorPrecioOrden.validar(tipo, precioLimite, precioStop);
     }
 }
