@@ -52,6 +52,7 @@ jobs:
               "RegistroIntegrationTest",
               "PerfilIntegrationTest",
               "MigracionesIntegrationTest",
+              "ConfiguracionMercadoPostgresIntegrationTest",
               "RedisCotizacionCacheAdapterIntegrationTest",
               "AuditoriaPostgresIntegrationTest",
               "NotificacionesPostgresIntegrationTest",
@@ -59,6 +60,8 @@ jobs:
               "SuscripcionesPostgresIntegrationTest",
               "SeguimientoPostgresIntegrationTest",
               "CanalCorreoMailpitIntegrationTest",
+              "ComisionLiquidacionPostgresIntegrationTest",
+              "EjecucionInternacionalPostgresIntegrationTest",
           }
           ejecutadas = set()
           for ruta in glob.glob("target/surefire-reports/TEST-*.xml"):
