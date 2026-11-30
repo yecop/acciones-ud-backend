@@ -10,8 +10,18 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacionPort;
 import co.edu.udistrital.accionesud.ordenes.application.service.LiquidarComisionService;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.EjecucionInternacionalRepositoryPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacionPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.ProveedorEjecucionesSimuladasPort;
+import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInternacionalService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesPorMercadoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.mercado.PrecioSimulacionAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
@@ -19,12 +29,20 @@ import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persisten
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.ComisionLiquidacionJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.EjecucionInternacionalEnMemoriaAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.EjecucionInternacionalJdbcAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleEnMemoriaAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
+import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEventosPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Clock;
@@ -86,5 +104,47 @@ public class OrdenesBeansConfig {
             TrazabilidadPort trazabilidad) {
         return new LiquidarComisionService(repositorio, parametros, calculadora,
                 transaccion, Clock.systemUTC(), auditoria, trazabilidad);
+    // ------------------------------------------------------------------ SCRUM-44
+
+    @Bean
+    public EjecucionInternacionalRepositoryPort ejecucionInternacionalRepositoryPort(
+            ObjectProvider<JdbcTemplate> plantillas) {
+        JdbcTemplate jdbc = plantillas.getIfUnique();
+        return jdbc == null ? new EjecucionInternacionalEnMemoriaAdapter()
+                : new EjecucionInternacionalJdbcAdapter(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker-internacional",
+            havingValue = "internacional-simulado")
+    public BrokerOrdenesInternacionalSimuladoAdapter brokerOrdenesInternacionalSimuladoAdapter(
+            PrecioSimulacionPort precios, TrazabilidadPort trazabilidad) {
+        return new BrokerOrdenesInternacionalSimuladoAdapter(precios, Clock.systemUTC(), trazabilidad);
+    }
+
+    // Un único bean público implementa los dos puertos: NYSE/NASDAQ va al broker de EE. UU.
+    // (Alpaca o simulado) y LSE/TSE/ASX al simulador internacional. Ser @Primary evita
+    // ambigüedad al inyectar BrokerOrdenesPort o ProveedorEjecucionesSimuladasPort.
+    @Bean
+    @Primary
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker-internacional",
+            havingValue = "internacional-simulado")
+    public BrokerOrdenesPorMercadoAdapter brokerOrdenesPorMercadoAdapter(
+            ObjectProvider<BrokerOrdenesPort> candidatos,
+            BrokerOrdenesInternacionalSimuladoAdapter internacional,
+            PrecioSimulacionPort precios) {
+        return new BrokerOrdenesPorMercadoAdapter(candidatos, internacional, internacional, precios);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "accionesud.integraciones", name = "broker-internacional",
+            havingValue = "internacional-simulado")
+    public EjecutarOrdenInternacionalUseCase ejecutarOrdenInternacionalUseCase(
+            BrokerOrdenesPort broker, ProveedorEjecucionesSimuladasPort ejecuciones,
+            EjecucionInternacionalRepositoryPort repositorio, TransaccionPort transaccion,
+            RegistradorAuditoria auditoria, PublicadorEventosPort publicador,
+            TrazabilidadPort trazabilidad) {
+        return new EjecutarOrdenInternacionalService(broker, ejecuciones, repositorio, transaccion,
+                auditoria, publicador, trazabilidad);
     }
 }
