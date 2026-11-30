@@ -1,0 +1,194 @@
+package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence;
+
+import co.edu.udistrital.accionesud.cuenta.domain.exception.ConflictoIdempotenciaException;
+import co.edu.udistrital.accionesud.cuenta.domain.exception.FondosInsuficientesException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.AccionesInsuficientesException;
+import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.support.PostgresIntegrationSupport;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@Testcontainers(disabledWithoutDocker = true)
+class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
+    private static JdbcTemplate jdbc;
+    private static TransactionTemplate transaccion;
+    private static OrdenesJdbcAdapter adapter;
+    private UUID usuarioId;
+    private UUID cuentaId;
+    private int accionId;
+
+    @BeforeAll
+    static void inicializarBase() {
+        var fuente = new DriverManagerDataSource(contendor().getJdbcUrl(), contendor().getUsername(), contendor().getPassword());
+        Flyway.configure().dataSource(fuente).locations("classpath:db/migration").load().migrate();
+        jdbc = new JdbcTemplate(fuente);
+        transaccion = new TransactionTemplate(new DataSourceTransactionManager(fuente));
+        adapter = new OrdenesJdbcAdapter(jdbc);
+    }
+
+    @BeforeEach
+    void prepararCuenta() {
+        usuarioId = UUID.randomUUID();
+        cuentaId = UUID.randomUUID();
+        String correo = usuarioId + "@example.test";
+        jdbc.update("INSERT INTO usuario(id, rol_id, estado_usuario_id, nombre, correo, contrasena_hash) "
+                + "VALUES (?, 1, 1, 'Orden test', ?, 'hash')", usuarioId, correo);
+        jdbc.update("INSERT INTO inversionista(usuario_id, nivel_experiencia_id) VALUES (?, 1)", usuarioId);
+        jdbc.update("INSERT INTO cuenta_corretaje(id, inversionista_id, saldo_disponible) VALUES (?, ?, 1000.00)",
+                cuentaId, usuarioId);
+        accionId = jdbc.queryForObject("SELECT id FROM accion WHERE ticker='AAPL'", Integer.class);
+    }
+
+    @Test
+    void guardaCompraHistorialReservaEIdempotenciaEnPostgres() {
+        var primera = ejecutar(compra("orden-compra-1", "huella-compra-1", new BigDecimal("204.00")));
+        var repetida = ejecutar(compra("orden-compra-1", "huella-compra-1", new BigDecimal("204.00")));
+
+        assertEquals(primera.id(), repetida.id());
+        assertTrue(repetida.repetida());
+        assertEquals(1, contar("orden"));
+        assertEquals(1, contar("orden_historial_estado"));
+        assertEquals(1, contar("movimiento_fondos"));
+        assertEquals(0, new BigDecimal("796.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        assertEquals(0, new BigDecimal("204.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+    }
+
+    @Test
+    void reservaAccionesDisponiblesParaLaVenta() {
+        jdbc.update("INSERT INTO posicion(cuenta_id, accion_id, cantidad, precio_promedio_compra) VALUES (?, ?, 8, 90.00)",
+                cuentaId, accionId);
+        ejecutar(venta("venta-1", "huella-venta-1", 3));
+        assertEquals(3, jdbc.queryForObject("SELECT cantidad_reservada FROM posicion WHERE cuenta_id=? AND accion_id=?",
+                Integer.class, cuentaId, accionId));
+        assertEquals(1, contar("orden_historial_estado"));
+    }
+
+    @Test
+    void persisteLaAperturaProgramadaCuandoLaOrdenSeEncola() {
+        Instant apertura = Instant.parse("2026-12-01T14:30:00Z");
+        transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", LadoOrden.COMPRA,
+                TipoOrden.MARKET, 1, null, null, new BigDecimal("100.00"), new BigDecimal("100.00"),
+                Instant.parse("2026-11-30T20:00:00Z"), "orden-encolada", "huella-encolada",
+                "trace-prueba", null, true, apertura));
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT encolada FROM orden WHERE cuenta_id=?",
+                Boolean.class, cuentaId));
+        assertEquals(apertura, jdbc.queryForObject("SELECT programada_para FROM orden WHERE cuenta_id=?",
+                java.time.OffsetDateTime.class, cuentaId).toInstant());
+    }
+
+    @Test
+    void claveRepetidaConOtroContenidoDevuelveConflictoSinDuplicar() {
+        ejecutar(compra("misma-clave", "huella-original", new BigDecimal("100.00")));
+        assertThrows(ConflictoIdempotenciaException.class,
+                () -> ejecutar(compra("misma-clave", "huella-distinta", new BigDecimal("100.00"))));
+        assertEquals(1, contar("orden"));
+        assertEquals(1, contar("orden_historial_estado"));
+        assertEquals(1, contar("movimiento_fondos"));
+    }
+
+    @Test
+    void reservaFallidaRevierteOrdenYEstadoInicial() {
+        assertThrows(AccionesInsuficientesException.class,
+                () -> ejecutar(venta("sin-acciones", "huella-sin-acciones", 1)));
+        assertEquals(0, contar("orden"));
+        assertEquals(0, contar("orden_historial_estado"));
+        assertEquals(0, contar("movimiento_fondos"));
+    }
+
+    @Test
+    void fondosInsuficientesRevierteOrdenReservaYEstadoInicial() {
+        assertThrows(FondosInsuficientesException.class,
+                () -> ejecutar(compra("sin-fondos", "huella-sin-fondos", new BigDecimal("1200.00"))));
+        assertEquals(0, contar("orden"));
+        assertEquals(0, contar("orden_historial_estado"));
+        assertEquals(0, contar("movimiento_fondos"));
+        assertEquals(0, new BigDecimal("1000.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        assertEquals(0, new BigDecimal("0.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+    }
+
+    @Test
+    void fallaPosteriorALaCreacionRevierteOrdenHistorialYReserva() {
+        assertThrows(IllegalStateException.class, () -> transaccion.execute(status -> {
+            adapter.crear(usuarioId, usuarioId, "AAPL", LadoOrden.COMPRA, TipoOrden.MARKET, 1,
+                    null, null, new BigDecimal("100.00"), new BigDecimal("204.00"),
+                    Instant.parse("2026-11-30T15:00:00Z"), "rollback-final", "huella-rollback",
+                    "trace-prueba", null, false, null);
+            throw new IllegalStateException("Fallo posterior simulado para comprobar rollback");
+        }));
+        assertEquals(0, contar("orden"));
+        assertEquals(0, contar("orden_historial_estado"));
+        assertEquals(0, contar("movimiento_fondos"));
+        assertEquals(0, new BigDecimal("1000.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        assertEquals(0, new BigDecimal("0.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+    }
+
+    @Test
+    void dosSolicitudesConcurrentesConLaMismaClaveCreanUnaSolaOrden() throws Exception {
+        CountDownLatch inicio = new CountDownLatch(1);
+        var ejecutor = Executors.newFixedThreadPool(2);
+        try {
+            Callable<?> solicitud = () -> {
+                inicio.await();
+                return ejecutar(compra("concurrente", "huella-concurrente", new BigDecimal("100.00")));
+            };
+            var una = ejecutor.submit(solicitud);
+            var dos = ejecutor.submit(solicitud);
+            inicio.countDown();
+            una.get(15, TimeUnit.SECONDS);
+            dos.get(15, TimeUnit.SECONDS);
+            assertEquals(1, contar("orden"));
+            assertEquals(1, contar("orden_historial_estado"));
+            assertEquals(1, contar("movimiento_fondos"));
+        } finally {
+            ejecutor.shutdownNow();
+        }
+    }
+
+    private co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCreada ejecutar(Solicitud solicitud) {
+        return transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", solicitud.lado(),
+                TipoOrden.MARKET, solicitud.cantidad(), null, null, new BigDecimal("100.00"), solicitud.reserva(),
+                Instant.parse("2026-11-30T15:00:00Z"), solicitud.clave(), solicitud.huella(), "trace-prueba",
+                null, false, null));
+    }
+
+    private Solicitud compra(String clave, String huella, BigDecimal reserva) {
+        return new Solicitud(LadoOrden.COMPRA, 1, clave, huella, reserva);
+    }
+
+    private Solicitud venta(String clave, String huella, int cantidad) {
+        return new Solicitud(LadoOrden.VENTA, cantidad, clave, huella, BigDecimal.ZERO);
+    }
+
+    private int contar(String tabla) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + tabla + " WHERE " + (tabla.equals("orden")
+                ? "cuenta_id='" + cuentaId + "'" : tabla.equals("orden_historial_estado")
+                ? "orden_id IN (SELECT id FROM orden WHERE cuenta_id='" + cuentaId + "')"
+                : "cuenta_id='" + cuentaId + "'"), Integer.class);
+    }
+
+    private record Solicitud(LadoOrden lado, int cantidad, String clave, String huella, BigDecimal reserva) { }
+}

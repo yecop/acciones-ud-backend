@@ -7,7 +7,7 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacio
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.application.dto.PrecioSimulacion;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
-import co.edu.udistrital.accionesud.ordenes.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 
 import java.math.BigDecimal;
@@ -19,6 +19,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 
 class SimularOrdenServiceTest {
 
@@ -86,6 +88,15 @@ class SimularOrdenServiceTest {
         assertThat(resultado.precioEstimado()).isEqualByComparingTo("100.00");
         assertThat(resultado.comision().totalTransaccion()).isEqualByComparingTo("200.00");
         assertThat(resultado.comision().neto()).isEqualByComparingTo("204.00");
+    }
+
+    @Test
+    void limitRechazaEscalaQueNoCabeEnLaColumnaPersistida() {
+        SimularOrdenService servicio = servicio(new Saldo(new BigDecimal("1000"), BigDecimal.ZERO), Map.of());
+
+        assertThatThrownBy(() -> servicio.simular(USUARIO, "AAPL", LadoOrden.COMPRA, TipoOrden.LIMIT,
+                1, new BigDecimal("0.00001"), null, false))
+                .isInstanceOf(ValidacionException.class);
     }
 
     @Test

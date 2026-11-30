@@ -2,7 +2,7 @@ package co.edu.udistrital.accionesud.ordenes.application.port.in;
 
 import co.edu.udistrital.accionesud.ordenes.application.dto.SimulacionOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
-import co.edu.udistrital.accionesud.ordenes.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 
 import java.math.BigDecimal;
 import java.util.UUID;
