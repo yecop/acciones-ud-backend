@@ -2,6 +2,7 @@ package co.edu.udistrital.accionesud.perfil.domain.model;
 
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException.ErrorCampo;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;

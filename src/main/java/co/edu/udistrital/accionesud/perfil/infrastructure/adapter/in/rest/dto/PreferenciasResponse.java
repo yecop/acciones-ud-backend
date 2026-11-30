@@ -4,7 +4,7 @@ import co.edu.udistrital.accionesud.perfil.domain.model.CanalNotificacion;
 import co.edu.udistrital.accionesud.perfil.domain.model.EventoNotificacion;
 import co.edu.udistrital.accionesud.perfil.domain.model.OrdenPortafolio;
 import co.edu.udistrital.accionesud.perfil.domain.model.PreferenciasPerfil;
-import co.edu.udistrital.accionesud.perfil.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.perfil.domain.model.TipoVisualizacion;
 import com.fasterxml.jackson.annotation.JsonInclude;
 

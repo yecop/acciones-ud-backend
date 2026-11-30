@@ -9,7 +9,7 @@ import co.edu.udistrital.accionesud.perfil.domain.model.EventoNotificacion;
 import co.edu.udistrital.accionesud.perfil.domain.model.OrdenPortafolio;
 import co.edu.udistrital.accionesud.perfil.domain.model.PerfilUsuario;
 import co.edu.udistrital.accionesud.perfil.domain.model.PreferenciasPerfil;
-import co.edu.udistrital.accionesud.perfil.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.perfil.domain.model.TipoVisualizacion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
