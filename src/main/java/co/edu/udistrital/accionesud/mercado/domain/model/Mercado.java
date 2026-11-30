@@ -31,6 +31,7 @@ public final class Mercado {
     private final HorarioOperacion horario;
     private final Set<DayOfWeek> diasHabiles;
     private final CalendarioFeriados feriados;
+    private final List<RestriccionMercado> restriccionesMercado;
 
     public Mercado(CodigoMercado codigo,
                    String nombre,
@@ -38,6 +39,16 @@ public final class Mercado {
                    HorarioOperacion horario,
                    Set<DayOfWeek> diasHabiles,
                    CalendarioFeriados feriados) {
+        this(codigo, nombre, zonaHoraria, horario, diasHabiles, feriados, List.of());
+    }
+
+    public Mercado(CodigoMercado codigo,
+                   String nombre,
+                   ZoneId zonaHoraria,
+                   HorarioOperacion horario,
+                   Set<DayOfWeek> diasHabiles,
+                   CalendarioFeriados feriados,
+                   List<RestriccionMercado> restriccionesMercado) {
         this.codigo = Objects.requireNonNull(codigo, "El código es obligatorio");
         this.nombre = Objects.requireNonNull(nombre, "El nombre es obligatorio");
         this.zonaHoraria = Objects.requireNonNull(zonaHoraria, "La zona horaria es obligatoria");
@@ -48,6 +59,8 @@ public final class Mercado {
         }
         this.diasHabiles = Collections.unmodifiableSet(EnumSet.copyOf(dias));
         this.feriados = Objects.requireNonNull(feriados, "El calendario de feriados es obligatorio");
+        this.restriccionesMercado = Collections.unmodifiableList(
+                List.copyOf(Objects.requireNonNull(restriccionesMercado, "Las restricciones son obligatorias")));
     }
 
     /**
@@ -58,10 +71,19 @@ public final class Mercado {
                                                  ZoneId zonaHoraria,
                                                  HorarioOperacion horario,
                                                  CalendarioFeriados feriados) {
+        return conDiasHabilesEstandar(codigo, nombre, zonaHoraria, horario, feriados, List.of());
+    }
+
+    public static Mercado conDiasHabilesEstandar(CodigoMercado codigo,
+                                                 String nombre,
+                                                 ZoneId zonaHoraria,
+                                                 HorarioOperacion horario,
+                                                 CalendarioFeriados feriados,
+                                                 List<RestriccionMercado> restriccionesMercado) {
         return new Mercado(codigo, nombre, zonaHoraria, horario,
                 EnumSet.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
                         DayOfWeek.THURSDAY, DayOfWeek.FRIDAY),
-                feriados);
+                feriados, restriccionesMercado);
     }
 
     public CodigoMercado codigo() {
@@ -82,6 +104,10 @@ public final class Mercado {
 
     public CalendarioFeriados feriados() {
         return feriados;
+    }
+
+    public List<RestriccionMercado> restriccionesMercado() {
+        return restriccionesMercado;
     }
 
     /**
@@ -106,14 +132,24 @@ public final class Mercado {
         Objects.requireNonNull(instante, "El instante es obligatorio");
         ZonedDateTime ahora = instante.atZone(zonaHoraria);
 
+        List<RestriccionMercado> vigentes = restriccionesMercado.stream()
+                .filter(restriccion -> restriccion.vigenteEn(instante))
+                .toList();
+        List<Restriccion> feriadosVigentes = restriccionesVigentes(ahora.toLocalDate());
+        boolean cierreAdministrativo = !vigentes.isEmpty() || !feriadosVigentes.isEmpty();
         boolean abiertoPorHorario = estaAbierto(ahora);
-        boolean abierto = abiertoReportado != null ? abiertoReportado : abiertoPorHorario;
+        boolean abierto = !cierreAdministrativo
+                && (abiertoReportado != null ? abiertoReportado : abiertoPorHorario);
 
         ZonedDateTime proximaApertura = calcularProximaApertura(ahora);
         ZonedDateTime proximoCierre = calcularProximoCierre(ahora);
+        java.time.Instant proximaAperturaEfectiva = vigentes.isEmpty()
+                ? proximaApertura.toInstant()
+                : proximaAperturaFin(vigentes, instante);
 
-        List<Restriccion> restricciones = new java.util.ArrayList<>(restriccionesVigentes(ahora.toLocalDate()));
-        if (abiertoReportado != null && abiertoReportado != abiertoPorHorario) {
+        List<Restriccion> restricciones = new java.util.ArrayList<>(feriadosVigentes);
+        vigentes.forEach(restriccion -> restricciones.add(restriccion.comoRestriccion()));
+        if (!cierreAdministrativo && abiertoReportado != null && abiertoReportado != abiertoPorHorario) {
             restricciones.add(Restriccion.de(
                     "ESTADO_REPORTADO",
                     abiertoReportado
@@ -125,9 +161,26 @@ public final class Mercado {
                 codigo,
                 abierto ? EstadoMercado.ABIERTO : EstadoMercado.CERRADO,
                 ahora,
-                abierto ? null : proximaApertura.toInstant(),
+                abierto ? null : proximaAperturaEfectiva,
                 abierto ? proximoCierre.toInstant() : null,
                 restricciones);
+    }
+
+    /**
+     * Primera apertura posible tras las restricciones vigentes: {@code null} si alguna no tiene
+     * fin; si todas tienen fin, el vencimiento más tardío (todas deben vencer).
+     */
+    private java.time.Instant proximaAperturaFin(List<RestriccionMercado> vigentes,
+                                                 java.time.Instant instante) {
+        if (vigentes.stream().anyMatch(restriccion -> restriccion.terminaEn() == null)) {
+            return null;
+        }
+        return vigentes.stream()
+                .map(RestriccionMercado::terminaEn)
+                .filter(java.util.Objects::nonNull)
+                .filter(fin -> fin.isAfter(instante))
+                .max(java.time.Instant::compareTo)
+                .orElse(null);
     }
 
     private boolean estaAbierto(ZonedDateTime ahora) {
@@ -193,13 +246,15 @@ public final class Mercado {
     }
 
     /**
-     * Duración restante de la sesión si el mercado está abierto en el instante dado.
+     * Duración restante de la sesión efectiva en el instante dado. Deriva de {@link #evaluarEstado}
+     * para respetar también feriados, restricciones administradas y cierres reportados.
      */
     public Optional<Duration> tiempoRestanteSesion(java.time.Instant instante) {
-        ZonedDateTime ahora = instante.atZone(zonaHoraria);
-        if (!estaAbierto(ahora)) {
+        EstadoMercadoSnapshot estado = evaluarEstado(instante);
+        if (!estado.abierto()) {
             return Optional.empty();
         }
-        return Optional.of(Duration.between(ahora, cierreEn(ahora.toLocalDate())));
+        return estado.proximoCierre()
+                .map(cierre -> Duration.between(instante, cierre));
     }
 }
