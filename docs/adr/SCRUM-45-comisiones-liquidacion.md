@@ -5,15 +5,15 @@
 **Rama:** `feature/SCRUM-45-comisiones-liquidacion`, creada desde `origin/main` (`500e796`).
 **Dependencias:** SCRUM-33 (puertos compartidos), SCRUM-32 (`comision`, `comisionista`,
 `asignacion_comisionista`), SCRUM-37 (`CalculadoraComision`, parámetros), SCRUM-43 (origen de las
-transacciones reales; PR #24 abierto, **no mergeado**), SCRUM-44 (excluye ejecuciones simuladas;
-PR #25 abierto, **no mergeado**). No se reabre, fusiona ni reutiliza código de esos PRs.
+transacciones reales; PR #24 ya fusionado en `main`), SCRUM-44 (excluye ejecuciones simuladas;
+PR #25 ya fusionado en `main`). No se reabre, fusiona ni reutiliza código de esos PRs.
 
 ## Contexto
 
 En `main` no existe un flujo que confirme ejecuciones: el único endpoint de órdenes es la
-simulación de SCRUM-37, que no escribe en base de datos. Las transacciones reales las crea SCRUM-43
-en una rama no mergeada (`OrdenAlpacaJdbcAdapter`, que ya inserta `comision` con todo para la
-plataforma), y las transacciones simuladas las crea SCRUM-44 en otra rama no mergeada (sin
+simulación de SCRUM-37, que no escribe en base de datos. Las transacciones reales las crea SCRUM-43,
+ya fusionado en `main` (`OrdenAlpacaJdbcAdapter`, que ya inserta `comision` con todo para la
+plataforma), y las transacciones simuladas las crea SCRUM-44, también fusionado en `main` (sin
 comisión). El esquema de `main` ya contiene todo lo necesario:
 
 - `comision.transaccion_id` es PRIMARY KEY → como máximo una comisión por transacción.
@@ -25,9 +25,9 @@ comisión). El esquema de `main` ya contiene todo lo necesario:
 - `liquidada_en` y los movimientos `LIQUIDACION` están reservados en el esquema pero nadie los
   escribía.
 
-La numeración de migraciones está disputada: V16 la usa SCRUM-43 (y otras ramas), V17 la usa
-SCRUM-44. V18 es la siguiente versión libre y **no depende del contenido** de esas migraciones.
-Los reviewers re-numeraron las suyas a V19/V20, por lo que V16–V18 pueden entrar primero.
+V16 (SCRUM-43) y V17 (SCRUM-44) ya están en `main`. V18 es la siguiente versión libre y **no
+depende del contenido** de esas migraciones, por lo que entra después de ambas sin activar
+`out-of-order`.
 
 ## Decisión
 
@@ -118,7 +118,7 @@ liquidación.
 | ID | Sev. | Hallazgo | Corrección aplicada |
 |---|---|---|---|
 | A14 | CRÍTICO | El test PG construía una comisión de 18.00/12.00 sin `comisionistaId`, lo que viola el CHECK del dominio y haría fallar CI. | El reintento usa 30.00/0.00 sin comisionista; los importes siguen siendo distintos de la fila original. |
-| A15 | MAYOR | V18 crea un salto de versión si este PR se fusiona antes que #24/#25: Flyway con `outOfOrder=false` rechazaría V16/V17 después. | El reviewer re-numeró sus migraciones a V19/V20; V16–V18 pueden fusionarse primero sin activar `out-of-order`. |
+| A15 | MAYOR | V18 crea un salto de versión si este PR se fusiona antes que #24/#25: Flyway con `outOfOrder=false` rechazaría V16/V17 después. | Se fusionaron primero #24 (V16) y #25 (V17); V18 queda como siguiente versión y no se activa `out-of-order`. |
 | A16 | MENOR | La solicitud confiaba en la flag `simulada` del llamador y no verificaba la orden. | `existeTransaccionReal(transaccionId, ordenId)` consulta `simulada=FALSE` y `orden_id` en la BD; tests dedicados. |
 | A17 | MENOR | La suite PG no ejercitaba `leer(ResultSet)` con una fila heredada con NULLs. | `comisionTieneTraceIdTrasV18` ahora llama a `buscarPorTransaccion` y verifica los tres campos nulos. |
 
@@ -127,7 +127,7 @@ liquidación.
 | ID | Estado | Descripción | Salida |
 |---|---|---|---|
 | B1 | RESUELTO | No hay flujo de confirmación en `main`. | Se publica `LiquidarComisionUseCase`; la integración con SCRUM-43 se hará al fusionar ese PR, sin tocarlo aquí. |
-| B2 | RESUELTO | V16 y V17 están ocupadas por SCRUM-43 (#24) y SCRUM-44 (#25). | El reviewer re-numeró sus migraciones a V19/V20: V16–V18 entran primero y no se activa `out-of-order` en producción. |
+| B2 | RESUELTO | V16 y V17 están ocupadas por SCRUM-43 (#24) y SCRUM-44 (#25). | Se fusionaron #24 y #25 primero; V18 es la siguiente versión y no se activa `out-of-order`. |
 | B3 | RESUELTO | No hay implementación JDBC de `AccesoComisionistaPort` en `main`. | Ya no se usa ese puerto en la liquidación: el comisionista se lee de `orden.comisionista_id`. |
 | B4 | RESUELTO | Docker no está disponible en local. | Las suites PG se omiten en local y el guard de CI exige que se ejecuten allí. |
 

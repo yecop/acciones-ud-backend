@@ -3,21 +3,17 @@ package co.edu.udistrital.accionesud.ordenes.infrastructure.config;
 import co.edu.udistrital.accionesud.cuenta.application.port.in.ConsultarSaldoUseCase;
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarAccionesUseCase;
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarEstadoMercadoUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.LiquidarComisionUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ComisionLiquidacionRepositoryPort;
-import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
-import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
-import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacionPort;
-import co.edu.udistrital.accionesud.ordenes.application.service.LiquidarComisionService;
-import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
-import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.EjecucionInternacionalRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponiblePort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacionPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ProveedorEjecucionesSimuladasPort;
 import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInternacionalService;
+import co.edu.udistrital.accionesud.ordenes.application.service.LiquidarComisionService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
@@ -27,8 +23,6 @@ import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametro
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.ComisionLiquidacionEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.ComisionLiquidacionJdbcAdapter;
-import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleEnMemoriaAdapter;
-import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.EjecucionInternacionalEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.EjecucionInternacionalJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleEnMemoriaAdapter;
@@ -104,6 +98,8 @@ public class OrdenesBeansConfig {
             TrazabilidadPort trazabilidad) {
         return new LiquidarComisionService(repositorio, parametros, calculadora,
                 transaccion, Clock.systemUTC(), auditoria, trazabilidad);
+    }
+
     // ------------------------------------------------------------------ SCRUM-44
 
     @Bean

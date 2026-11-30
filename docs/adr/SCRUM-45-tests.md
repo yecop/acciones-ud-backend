@@ -88,7 +88,8 @@ PostgreSQL/Testcontainers (debe figurar en el guard de `.github/workflows/ci.yml
 
 - `[A14-CRÍTICO]` El reintento PG usa 30.00/0.00 sin comisionista para no violar el CHECK; el test
   `reintentoConservaLiquidadaEnYTraceId` ya no falla en CI.
-- `[A15-MAYOR]` Condición de merge documentada en B2: SCRUM-43/44 primero, o renumerar V16/V17.
+- `[A15-MAYOR]` Condición de merge cumplida: #24 (V16) y #25 (V17) se fusionaron primero y V18 entra
+  después, sin activar `out-of-order`.
 - `[A16-MENOR]` `existeTransaccionReal` valida `simulada=FALSE` y `orden_id` en la BD: tests
   `transaccionSimuladaEnBaseSeRechazaAunqueElLlamadorDigaLoContrario` y
   `ordenDistintaALaDeLaTransaccionSeRechaza`.
