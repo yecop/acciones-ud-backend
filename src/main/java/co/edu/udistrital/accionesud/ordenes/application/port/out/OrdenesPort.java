@@ -15,5 +15,5 @@ public interface OrdenesPort {
                       TipoOrden tipo, int cantidad, BigDecimal precioLimite,
                       BigDecimal precioStop, BigDecimal precioReferencia, BigDecimal montoReservado,
                       Instant precioObservadoEn, String claveIdempotencia, String hashSolicitud,
-                      String traceId, UUID comisionistaId);
+                      String traceId, UUID comisionistaId, boolean encolada, Instant programadaPara);
 }

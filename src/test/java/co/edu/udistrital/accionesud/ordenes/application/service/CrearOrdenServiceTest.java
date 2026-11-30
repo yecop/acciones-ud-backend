@@ -40,8 +40,7 @@ class CrearOrdenServiceTest {
 
     @BeforeEach
     void preparar() {
-        when(ordenes.buscarPorClave(org.mockito.ArgumentMatchers.eq(USUARIO),
-                org.mockito.ArgumentMatchers.eq("clave-1"), anyString())).thenReturn(Optional.empty());
+        when(ordenes.buscarPorClave(any(), anyString(), anyString())).thenReturn(Optional.empty());
         when(simulador.simular(any(), anyString(), any(), any(), anyInt(), any(), any(), anyBoolean()))
                 .thenReturn(simulacion(true));
     }
@@ -50,15 +49,15 @@ class CrearOrdenServiceTest {
     void creaOrdenMarketConSimulacionYDelegacionTransaccional() {
         OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
         when(ordenes.crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(), any(), any(),
-                any(), anyString(), anyString(), anyString(), any())).thenReturn(creada);
+                any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any())).thenReturn(creada);
 
         var resultado = servicio.crear(USUARIO, USUARIO, "aapl", LadoOrden.COMPRA, null,
-                TipoOrden.MARKET, 2, null, null, "clave-1", false);
+                TipoOrden.MARKET, 2, null, null, "clave-1", false, false);
 
         assertThat(resultado.id()).isEqualTo(creada.id());
         verify(ordenes).crear(any(), any(), org.mockito.ArgumentMatchers.eq("AAPL"), any(), any(),
                 anyInt(), any(), any(), any(), any(), any(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.eq("trace-prueba"), any());
+                org.mockito.ArgumentMatchers.eq("trace-prueba"), any(), anyBoolean(), any());
     }
 
     @Test
@@ -69,21 +68,56 @@ class CrearOrdenServiceTest {
                         Instant.now(), true)));
 
         var resultado = servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
-                TipoOrden.MARKET, 2, null, null, "clave-1", false);
+                TipoOrden.MARKET, 2, null, null, "clave-1", false, false);
 
         assertThat(resultado.repetida()).isTrue();
         verify(simulador, never()).simular(any(), anyString(), any(), any(), anyInt(), any(), any(), anyBoolean());
         verify(ordenes, never()).crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(),
-                any(), any(), any(), anyString(), anyString(), anyString(), any());
+                any(), any(), any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any());
     }
 
     @Test
     void rechazaTipoQueTodaviaNoSePuedeCrear() {
         assertThatThrownBy(() -> servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
-                TipoOrden.STOP_LOSS, 1, null, new BigDecimal("90"), "clave-1", false))
+                TipoOrden.STOP_LOSS, 1, null, new BigDecimal("90"), "clave-1", false, false))
                 .isInstanceOf(ValidacionException.class);
         verify(ordenes, never()).crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(),
-                any(), any(), any(), anyString(), anyString(), anyString(), any());
+                any(), any(), any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void normalizaLaClaveIdempotenteAntesDeConsultarPersistencia() {
+        OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
+        when(ordenes.crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(), any(), any(),
+                any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any())).thenReturn(creada);
+        servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
+                TipoOrden.MARKET, 2, null, null, "  clave-1  ", false, false);
+        verify(ordenes).buscarPorClave(org.mockito.ArgumentMatchers.eq(USUARIO),
+                org.mockito.ArgumentMatchers.eq("clave-1"), anyString());
+    }
+
+    @Test
+    void mercadoCerradoSeRechazaSinConfirmacionYSeEncolaConConfirmacion() {
+        Instant apertura = Instant.parse("2026-12-01T14:30:00Z");
+        var precioCerrado = new PrecioSimulacion("AAPL", "NASDAQ", new BigDecimal("100.00"),
+                Instant.parse("2026-11-30T20:00:00Z"), false, null, null, false, apertura);
+        var comision = new ComisionCalculada(new BigDecimal("200.00"), new BigDecimal("2.00"),
+                new BigDecimal("4.00"), new BigDecimal("4.00"), BigDecimal.ZERO, new BigDecimal("204.00"));
+        when(simulador.simular(any(), anyString(), any(), any(), anyInt(), any(), any(), anyBoolean()))
+                .thenReturn(new SimulacionOrden("AAPL", LadoOrden.COMPRA, TipoOrden.MARKET, 2,
+                        new BigDecimal("100.00"), comision, true, precioCerrado));
+        OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
+        when(ordenes.crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(), any(), any(),
+                any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any())).thenReturn(creada);
+
+        assertThatThrownBy(() -> servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
+                TipoOrden.MARKET, 2, null, null, "clave-cerrado", false, false))
+                .isInstanceOf(co.edu.udistrital.accionesud.ordenes.domain.exception.MercadoCerradoException.class);
+        servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
+                TipoOrden.MARKET, 2, null, null, "clave-confirmada", false, true);
+        verify(ordenes).crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(), any(), any(),
+                any(), anyString(), anyString(), anyString(), any(), org.mockito.ArgumentMatchers.eq(true),
+                org.mockito.ArgumentMatchers.eq(apertura));
     }
 
     private static SimulacionOrden simulacion(boolean suficiente) {

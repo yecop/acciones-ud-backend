@@ -6,6 +6,7 @@ import co.edu.udistrital.accionesud.cuenta.domain.exception.CuentaNoEncontradaEx
 import co.edu.udistrital.accionesud.mercado.domain.exception.AccionNoEncontradaException;
 import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCreada;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.AccionesInsuficientesException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
 import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import java.math.BigDecimal;
@@ -45,7 +46,7 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
                              TipoOrden tipo, int cantidad, BigDecimal precioLimite,
                              BigDecimal precioStop, BigDecimal precioReferencia, BigDecimal montoReservado,
                              Instant precioObservadoEn, String claveIdempotencia, String hashSolicitud,
-                             String traceId, UUID comisionistaId) {
+                             String traceId, UUID comisionistaId, boolean encolada, Instant programadaPara) {
         UUID cuentaId = jdbc.query("SELECT id FROM cuenta_corretaje WHERE inversionista_id=? FOR UPDATE",
                 (rs, i) -> rs.getObject(1, UUID.class), inversionistaId).stream().findFirst()
                 .orElseThrow(CuentaNoEncontradaException::new);
@@ -74,11 +75,12 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
             jdbc.update("""
                     INSERT INTO orden(id, cuenta_id, accion_id, tipo_orden_id, estado_orden_id, creada_por_id,
                         lado, cantidad, precio_limite, precio_stop, clave_idempotencia, trace_id, creada_en,
-                        precio_referencia, monto_reservado, hash_solicitud, comisionista_id)
-                    VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        precio_referencia, monto_reservado, hash_solicitud, comisionista_id, encolada, programada_para)
+                    VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, ordenId, cuentaId, accionId, tipo.id(), actorId, lado.name(), cantidad,
                     precioLimite, precioStop, claveIdempotencia, traceId, Timestamp.from(ahora),
-                    referencia, montoReservado, hashSolicitud, comisionistaId);
+                    referencia, montoReservado, hashSolicitud, comisionistaId, encolada,
+                    programadaPara == null ? null : Timestamp.from(programadaPara));
 
             if (lado == LadoOrden.COMPRA) reservarFondos(cuentaId, ordenId, montoReservado, traceId, ahora);
             else reservarAcciones(cuentaId, accionId, cantidad);
@@ -117,9 +119,4 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
         if (filas != 1) throw new AccionesInsuficientesException();
     }
 
-    private static final class AccionesInsuficientesException extends co.edu.udistrital.accionesud.shared.domain.exception.DomainException {
-        private AccionesInsuficientesException() {
-            super("ACCIONES_INSUFICIENTES", "No hay acciones disponibles para vender");
-        }
-    }
 }

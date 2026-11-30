@@ -5,6 +5,9 @@ import co.edu.udistrital.accionesud.ordenes.application.port.in.CrearOrdenUseCas
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.AccionesInsuficientesException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.MercadoCerradoException;
+import co.edu.udistrital.accionesud.ordenes.domain.service.ValidadorPrecioOrden;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
@@ -36,47 +39,48 @@ public class CrearOrdenService implements CrearOrdenUseCase {
     @Override
     public OrdenCreada crear(UUID inversionistaId, UUID actorId, String ticker, LadoOrden lado,
                              UUID comisionistaId, TipoOrden tipo, int cantidad, BigDecimal precioLimite,
-                             BigDecimal precioStop, String claveIdempotencia, boolean tieneComisionista) {
-        if (claveIdempotencia == null || claveIdempotencia.isBlank() || claveIdempotencia.length() > 80) {
+                             BigDecimal precioStop, String claveIdempotencia, boolean tieneComisionista,
+                             boolean confirmarEncolamiento) {
+        String claveNormalizada = claveIdempotencia == null ? null : claveIdempotencia.trim();
+        if (claveNormalizada == null || claveNormalizada.isEmpty() || claveNormalizada.length() > 80) {
             throw new ValidacionException("Idempotency-Key", "es obligatoria y debe tener máximo 80 caracteres");
         }
         if (tipo != TipoOrden.MARKET && tipo != TipoOrden.LIMIT) {
-            throw new ValidacionException("tipo", "SCRUM-38 permite MARKET y LIMIT");
+            throw new ValidacionException("tipo", "solo MARKET y LIMIT están permitidos");
         }
-        validarPrecio(precioLimite, "precioLimite");
-        validarPrecio(precioStop, "precioStop");
+        ValidadorPrecioOrden.validar(tipo, precioLimite, precioStop);
         String simbolo = ticker == null ? null : ticker.trim().toUpperCase(Locale.ROOT);
-        String huella = huella(inversionistaId, simbolo, lado, tipo, cantidad, precioLimite, precioStop);
+        String huella = huella(inversionistaId, simbolo, lado, tipo, cantidad, precioLimite, precioStop,
+                confirmarEncolamiento);
         return transaccion.enTransaccion(() -> {
-            var repetida = ordenes.buscarPorClave(inversionistaId, claveIdempotencia, huella);
+            var repetida = ordenes.buscarPorClave(inversionistaId, claveNormalizada, huella);
             if (repetida.isPresent()) return repetida.get();
             var simulacion = simulador.simular(inversionistaId, simbolo, lado, tipo, cantidad,
                     precioLimite, precioStop, tieneComisionista);
+            boolean encolada = !simulacion.precioMercado().mercadoAbierto();
+            if (encolada && (!confirmarEncolamiento || simulacion.precioMercado().proximaApertura() == null)) {
+                throw new MercadoCerradoException(simulacion.precioMercado().proximaApertura());
+            }
             if (!simulacion.fondosSuficientes()) {
                 if (lado == LadoOrden.COMPRA) {
                     throw new co.edu.udistrital.accionesud.cuenta.domain.exception.FondosInsuficientesException();
                 }
-                throw new ValidacionException("cantidad", "supera las acciones disponibles");
+                throw new AccionesInsuficientesException();
             }
             BigDecimal reserva = lado == LadoOrden.COMPRA ? simulacion.comision().neto() : BigDecimal.ZERO;
             return ordenes.crear(inversionistaId, actorId, simbolo, lado, tipo, cantidad, precioLimite,
                     precioStop, simulacion.precioEstimado(), reserva,
-                    simulacion.precioMercado().actualizadoEn(), claveIdempotencia, huella,
-                    trazabilidad.traceIdActual(), comisionistaId);
+                    simulacion.precioMercado().actualizadoEn(), claveNormalizada, huella,
+                    trazabilidad.traceIdActual(), comisionistaId, encolada,
+                    encolada ? simulacion.precioMercado().proximaApertura() : null);
         });
     }
 
-    private static void validarPrecio(BigDecimal precio, String campo) {
-        if (precio != null && (precio.signum() <= 0 || precio.scale() > 4
-                || precio.precision() - precio.scale() > 14)) {
-            throw new ValidacionException(campo, "debe ser positivo y caber en NUMERIC(18,4)");
-        }
-    }
-
     private static String huella(UUID usuario, String ticker, LadoOrden lado, TipoOrden tipo, int cantidad,
-                                 BigDecimal limite, BigDecimal stop) {
+                                 BigDecimal limite, BigDecimal stop, boolean confirmarEncolamiento) {
         String datos = String.join("|", usuario.toString(), String.valueOf(ticker), String.valueOf(lado),
-                String.valueOf(tipo), Integer.toString(cantidad), normalizar(limite), normalizar(stop));
+                String.valueOf(tipo), Integer.toString(cantidad), normalizar(limite), normalizar(stop),
+                Boolean.toString(confirmarEncolamiento));
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(datos.getBytes(StandardCharsets.UTF_8)));

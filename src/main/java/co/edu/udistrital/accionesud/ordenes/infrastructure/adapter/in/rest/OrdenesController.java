@@ -22,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
 
@@ -45,7 +48,12 @@ public class OrdenesController {
     @PostMapping
     @PreAuthorize("hasAnyRole('INVERSIONISTA', 'COMISIONISTA')")
     @Operation(summary = "Crea una orden y reserva fondos o acciones")
+    @ApiResponse(responseCode = "201", description = "Orden creada")
+    @ApiResponse(responseCode = "200", description = "Orden ya creada para esta clave idempotente")
+    @ApiResponse(responseCode = "409", description = "Clave idempotente en conflicto o mercado cerrado")
     public ResponseEntity<OrdenCreadaResponse> crear(Authentication autenticacion,
+                                     @Parameter(in = ParameterIn.HEADER, name = "Idempotency-Key", required = true,
+                                             description = "Clave única de la solicitud; máximo 80 caracteres")
                                      @RequestHeader("Idempotency-Key") String claveIdempotencia,
                                      @Valid @RequestBody CrearOrdenRequest solicitud) {
         UUID actorId = idAutenticado(autenticacion);
@@ -67,7 +75,8 @@ public class OrdenesController {
         }
         OrdenCreadaResponse respuesta = OrdenCreadaResponse.desde(creador.crear(inversionistaId, actorId, solicitud.ticker(),
                 solicitud.lado(), comisionistaId, solicitud.tipo(), solicitud.cantidad(),
-                solicitud.precioLimite(), solicitud.precioStop(), claveIdempotencia, comisionistaId != null));
+                solicitud.precioLimite(), solicitud.precioStop(), claveIdempotencia, comisionistaId != null,
+                Boolean.TRUE.equals(solicitud.confirmarEncolamiento())));
         return ResponseEntity.status(respuesta.repetida() ? HttpStatus.OK : HttpStatus.CREATED).body(respuesta);
     }
 

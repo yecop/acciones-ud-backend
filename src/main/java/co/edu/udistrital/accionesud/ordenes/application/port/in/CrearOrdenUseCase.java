@@ -9,5 +9,6 @@ import java.util.UUID;
 public interface CrearOrdenUseCase {
     OrdenCreada crear(UUID inversionistaId, UUID actorId, String ticker, LadoOrden lado,
                       UUID comisionistaId, TipoOrden tipo, int cantidad, BigDecimal precioLimite,
-                      BigDecimal precioStop, String claveIdempotencia, boolean tieneComisionista);
+                      BigDecimal precioStop, String claveIdempotencia, boolean tieneComisionista,
+                      boolean confirmarEncolamiento);
 }

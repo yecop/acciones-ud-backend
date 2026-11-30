@@ -12,7 +12,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Respaldo simple para contextos sin base de datos; no sustituye la persistencia de la aplicación. */
+/**
+ * Respaldo de desarrollo sin base de datos. Solo conserva la orden y la clave en memoria:
+ * no reserva efectivo ni acciones y no debe utilizarse en pruebas de persistencia o rollback.
+ */
 public class OrdenesEnMemoriaAdapter implements OrdenesPort {
     private record Entrada(String hash, OrdenCreada orden) { }
     private final Map<String, Entrada> ordenes = new HashMap<>();
@@ -30,7 +33,8 @@ public class OrdenesEnMemoriaAdapter implements OrdenesPort {
     public synchronized OrdenCreada crear(UUID inversionistaId, UUID actorId, String ticker, LadoOrden lado,
             TipoOrden tipo, int cantidad, BigDecimal precioLimite, BigDecimal precioStop,
             BigDecimal precioReferencia, BigDecimal montoReservado, Instant precioObservadoEn,
-            String clave, String hash, String traceId, UUID comisionistaId) {
+            String clave, String hash, String traceId, UUID comisionistaId, boolean encolada,
+            Instant programadaPara) {
         Optional<OrdenCreada> previa = buscarPorClave(inversionistaId, clave, hash);
         if (previa.isPresent()) return previa.get();
         OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
