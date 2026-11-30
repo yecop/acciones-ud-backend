@@ -45,6 +45,12 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
         return total == null ? 0 : total;
     }
 
+    private int contarPor(String tabla, String columna, Object valor) {
+        Integer total = jdbc.queryForObject(
+                "SELECT count(*) FROM " + tabla + " WHERE " + columna + " = ?", Integer.class, valor);
+        return total == null ? 0 : total;
+    }
+
     @Test
     void catalogosYSemillasCompletos() {
         assertEquals(5, contar("rol"));
@@ -164,10 +170,10 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
         jdbc.update("INSERT INTO comision (transaccion_id, porcentaje, monto_total, monto_plataforma, "
                         + "monto_comisionista) VALUES (?, 2.00, 10.00, 10.00, 0.00)", transaccionId);
 
-        assertEquals(1, contar("orden_historial_estado"));
-        assertEquals(1, contar("orden_ejecucion"));
-        assertEquals(1, contar("transaccion"));
-        assertEquals(1, contar("comision"));
+        assertEquals(1, contarPor("orden_historial_estado", "orden_id", ordenId));
+        assertEquals(1, contarPor("orden_ejecucion", "orden_id", ordenId));
+        assertEquals(1, contarPor("transaccion", "orden_id", ordenId));
+        assertEquals(1, contarPor("comision", "transaccion_id", transaccionId));
         assertThrows(DataAccessException.class, () -> jdbc.update(
                 "UPDATE comision SET monto_total = 9.00 WHERE transaccion_id = ?", transaccionId));
         assertThrows(DataAccessException.class, () -> jdbc.update(
@@ -175,7 +181,7 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
         assertThrows(DataAccessException.class, () -> jdbc.update(
                 "DELETE FROM orden_historial_estado WHERE orden_id = ?", ordenId));
         assertThrows(DataAccessException.class, () -> jdbc.execute("TRUNCATE orden_historial_estado"));
-        assertEquals(1, contar("orden_historial_estado"));
+        assertEquals(1, contarPor("orden_historial_estado", "orden_id", ordenId));
     }
 
     @Test
@@ -238,7 +244,8 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
 
         // Postgres admite varios NULL en una columna UNIQUE: otros flujos no se rompen.
         assertEquals(2, jdbc.queryForObject(
-                "SELECT count(*) FROM orden WHERE client_order_id IS NULL", Integer.class));
+                "SELECT count(*) FROM orden WHERE id IN (?, ?) AND client_order_id IS NULL",
+                Integer.class, primera, segunda));
         // El tope lo decide maximo-intentos en aplicación; la BD solo evita negativos.
         assertEquals(1, jdbc.update("UPDATE orden SET intentos_envio = 4 WHERE id = ?", primera));
         assertEquals(4, jdbc.queryForObject(

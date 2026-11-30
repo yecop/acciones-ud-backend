@@ -94,15 +94,17 @@ La aplicacion queda en `http://localhost:8080`.
 
 ```bash
 ./mvnw test
+./mvnw -Dtest=OrdenesJdbcAdapterIntegrationTest test
 ./mvnw -B clean verify
 ```
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son nueve. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son diez. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
-`NotificacionesPostgresIntegrationTest` y `CuentaFondosPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest` y
+`OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -127,6 +129,7 @@ para validar `clean verify` en CI.
 | POST | `/api/v1/auth/refresh` | rota el refresh token |
 | POST | `/api/v1/auth/logout` | revoca la sesión autenticada |
 | POST | `/api/v1/admin/altas/reintentar` | reintenta altas pendientes (rol ADMIN) |
+| POST | `/api/v1/ordenes` | crea orden MARKET o LIMIT; reserva efectivo o acciones (roles INVERSIONISTA y COMISIONISTA) |
 | POST | `/api/v1/ordenes/simulacion` | estima total, comisión y fondos; no crea órdenes ni reserva saldo |
 | GET | `/api/v1/perfil` | datos del inversionista autenticado (rol INVERSIONISTA) |
 | PATCH | `/api/v1/perfil` | actualiza datos del perfil de forma parcial |
@@ -156,6 +159,20 @@ aplica. La simulación es de solo lectura: consulta saldo y posición, y no crea
 modifica/reserva saldo. Los parámetros `comision.porcentaje` y
 `comision.reparto.plataforma` se leen de `parametro_sistema` con caché breve; se acepta
 `comision.porcentaje.<CODIGO_MERCADO>` para sobrescribir el porcentaje global por mercado.
+
+### Creación de órdenes (SCRUM-38)
+
+`POST /api/v1/ordenes` requiere JWT de `INVERSIONISTA` o `COMISIONISTA` y el header
+`Idempotency-Key` (obligatorio, máximo 80 caracteres; se recortan espacios antes de validarlo).
+Acepta los campos `ticker`, `lado`, `tipo` (`MARKET` o `LIMIT`), `cantidad` y, para `LIMIT`,
+`precioLimite`. Responde `201` al crear la orden y `200` si repite la misma solicitud con la
+misma clave; reutilizar la clave para otro contenido responde `409 CONFLICTO_IDEMPOTENCIA`.
+Una solicitud con mercado cerrado responde `409 MERCADO_CERRADO` e incluye
+`datos.proximaApertura`; si se reintenta con `confirmarEncolamiento: true`, queda programada
+para esa apertura. El estado inicial, historial y reserva de fondos o acciones se escriben en
+la misma transacción. En contextos de desarrollo sin JDBC se usa un adaptador en memoria que
+solo permite comprobar el flujo y la idempotencia: no reserva activos y no debe usarse para
+validar persistencia, reservas o rollback.
 
 ```json
 {

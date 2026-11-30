@@ -7,7 +7,7 @@ import co.edu.udistrital.accionesud.perfil.domain.model.EventoNotificacion;
 import co.edu.udistrital.accionesud.perfil.domain.model.OrdenPortafolio;
 import co.edu.udistrital.accionesud.perfil.domain.model.PerfilUsuario;
 import co.edu.udistrital.accionesud.perfil.domain.model.PreferenciasPerfil;
-import co.edu.udistrital.accionesud.perfil.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.perfil.domain.model.TipoVisualizacion;
 import co.edu.udistrital.accionesud.shared.domain.exception.InteresNoValidoException;
 import org.springframework.jdbc.core.JdbcTemplate;
