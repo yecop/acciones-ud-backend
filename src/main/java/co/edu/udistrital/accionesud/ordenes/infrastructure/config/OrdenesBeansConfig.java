@@ -36,8 +36,6 @@ import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persisten
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
 import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEventosPort;
-import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
-import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -95,6 +93,8 @@ public class OrdenesBeansConfig {
     public CrearOrdenUseCase crearOrdenUseCase(SimularOrdenUseCase simulador, OrdenesPort ordenes,
                                                TransaccionPort transaccion, TrazabilidadPort trazabilidad) {
         return new CrearOrdenService(simulador, ordenes, transaccion, trazabilidad);
+    }
+
     // ------------------------------------------------------------------ SCRUM-45
 
     @Bean
