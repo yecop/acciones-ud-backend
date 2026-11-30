@@ -5,6 +5,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import co.edu.udistrital.accionesud.suscripciones.application.dto.EventoSuscripcion;
 import co.edu.udistrital.accionesud.suscripciones.application.dto.ResultadoEvento;
 import co.edu.udistrital.accionesud.suscripciones.application.port.in.ProcesarEventoSuscripcionUseCase;
+import co.edu.udistrital.accionesud.shared.infrastructure.adapter.in.rest.error.ErrorResponseFactory;
+import jakarta.servlet.http.HttpServletRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -37,26 +40,30 @@ public class StripeSuscripcionesWebhookController {
     private final ProcesarEventoSuscripcionUseCase avisos;
     private final Optional<StripeFirmaVerificador> verificador;
     private final ObjectMapper json;
+    private final ErrorResponseFactory errores;
 
     public StripeSuscripcionesWebhookController(ProcesarEventoSuscripcionUseCase avisos,
                                                 ObjectProvider<FirmaWebhookSuscripciones> firma,
-                                                ObjectMapper json) {
+                                                ObjectMapper json, ErrorResponseFactory errores) {
         this.avisos = avisos;
         this.verificador = Optional.ofNullable(firma.getIfAvailable()).map(FirmaWebhookSuscripciones::verificador);
         this.json = json;
+        this.errores = errores;
     }
 
     @PostMapping("/webhook")
-    public ResponseEntity<Map<String, Object>> recibir(
+    public ResponseEntity<?> recibir(
             @RequestHeader(name = "Stripe-Signature", required = false) String firma,
-            @RequestBody(required = false) byte[] cuerpo) {
+            @RequestBody(required = false) byte[] cuerpo,
+            HttpServletRequest request) {
         if (verificador.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("codigo", "PASARELA_NO_CONFIGURADA"));
+            return error(request, HttpStatus.SERVICE_UNAVAILABLE, "PASARELA_NO_CONFIGURADA",
+                    "La suscripción con pasarela de pagos no está habilitada");
         }
         if (!verificador.get().esValida(cuerpo, firma)) {
             log.warn("Aviso de suscripción rechazado: firma ausente, inválida o vencida");
-            return ResponseEntity.badRequest().body(Map.of("codigo", "FIRMA_INVALIDA"));
+            return error(request, HttpStatus.BAD_REQUEST, "FIRMA_INVALIDA",
+                    "La firma Stripe-Signature falta, no es válida o está vencida");
         }
         JsonNode evento;
         EventoSuscripcion aviso;
@@ -65,10 +72,15 @@ public class StripeSuscripcionesWebhookController {
             aviso = StripeEventoSuscripcionTraductor.traducir(evento);
         } catch (IOException | IllegalArgumentException e) {
             log.warn("Aviso de suscripción con firma válida pero ilegible: {}", e.getMessage());
-            return ResponseEntity.badRequest().body(Map.of("codigo", "SOLICITUD_INVALIDA"));
+            return error(request, HttpStatus.BAD_REQUEST, "SOLICITUD_INVALIDA", "El aviso de Stripe no se pudo leer");
         }
         ResultadoEvento resultado = avisos.procesar(aviso);
         log.info("Aviso de Stripe {} ({}) → {}", aviso.eventoId(), evento.path("type").asText(), resultado);
         return ResponseEntity.ok(Map.of("recibido", true, "resultado", resultado.name()));
+    }
+
+    /** Errores con el contrato global (traceId, ruta, detalles y datos), como el resto de la API. */
+    private ResponseEntity<?> error(HttpServletRequest request, HttpStatus status, String codigo, String mensaje) {
+        return ResponseEntity.status(status).body(errores.crear(request, status, codigo, mensaje, List.of(), Map.of()));
     }
 }

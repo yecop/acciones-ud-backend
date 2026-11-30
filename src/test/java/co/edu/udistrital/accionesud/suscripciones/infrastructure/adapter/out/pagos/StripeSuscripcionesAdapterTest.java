@@ -125,7 +125,27 @@ class StripeSuscripcionesAdapterTest {
             assertThat(s.estado()).isEqualTo(EstadoSesion.COMPLETADA);
             assertThat(s.url()).isNull();
         });
+        stripe.stubFor(get(urlEqualTo(SESIONES + "/cs_inexistente")).willReturn(aResponse().withStatus(404)
+                .withBody("{\"error\":{\"type\":\"invalid_request_error\",\"code\":\"resource_missing\"}}")));
         assertThat(pasarela.consultarSesion("cs_inexistente")).isEmpty();
+    }
+
+    @Test
+    void unErrorTransitorioAlConsultarLaSesionSePropagaEnVezDeTomarseComoVencida() {
+        for (int status : new int[] {500, 503, 401}) {
+            stripe.resetAll();
+            stripe.stubFor(get(urlEqualTo(SESIONES + "/cs_test_1")).willReturn(aResponse().withStatus(status)
+                    .withBody("{\"error\":{\"type\":\"api_error\"}}")));
+
+            assertThatThrownBy(() -> pasarela.consultarSesion("cs_test_1"))
+                    .as("status %d", status)
+                    .isInstanceOf(PasarelaSuscripcionesNoDisponibleException.class);
+        }
+        // Un 404 que no es resource_missing tampoco se toma como "no existe".
+        stripe.resetAll();
+        stripe.stubFor(get(urlEqualTo(SESIONES + "/cs_test_1")).willReturn(aResponse().withStatus(404)));
+        assertThatThrownBy(() -> pasarela.consultarSesion("cs_test_1"))
+                .isInstanceOf(PasarelaSuscripcionesNoDisponibleException.class);
     }
 
     @Test

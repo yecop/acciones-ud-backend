@@ -102,13 +102,18 @@ public class StripeSuscripcionesAdapter implements PasarelaSuscripcionesPort {
         return sesion(enviar(solicitud, "crear la sesión de suscripción"));
     }
 
+    /**
+     * Vacío solo si Stripe dice que la sesión no existe (404 {@code resource_missing}). Cualquier
+     * otro error (sin respuesta, 429, 5xx, clave inválida) se propaga: no saber el estado no es lo
+     * mismo que una sesión vencida, y la sesión podría estar pagada.
+     */
     @Override
     public Optional<SesionCheckout> consultarSesion(String sesionId) {
         HttpRequest solicitud = base("/v1/checkout/sessions/" + codificar(sesionId)).GET().build();
         try {
             return Optional.of(sesion(enviar(solicitud, "consultar la sesión de suscripción")));
-        } catch (PasarelaSuscripcionesNoDisponibleException e) {
-            log.warn("No se pudo consultar la sesión {} en Stripe: {}", sesionId, e.getMessage());
+        } catch (YaNoExiste e) {
+            log.info("La sesión {} ya no existe en Stripe", sesionId);
             return Optional.empty();
         }
     }

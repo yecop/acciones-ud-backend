@@ -120,6 +120,52 @@ class SuscripcionesServiceTest {
     }
 
     @Test
+    void unErrorTransitorioDeStripeAlConsultarNoCancelaLaPendienteNiCreaOtra() {
+        Suscripcion pendiente = servicio.iniciarPago(laura, "MENSUAL").suscripcion();
+        memoria.fallaAlConsultar = new PasarelaSuscripcionesNoDisponibleException("Stripe respondió 500");
+
+        assertThatThrownBy(() -> servicio.iniciarPago(laura, "MENSUAL"))
+                .isInstanceOf(PasarelaSuscripcionesNoDisponibleException.class);
+
+        assertThat(memoria.suscripciones).hasSize(1);
+        assertThat(memoria.suscripciones.get(pendiente.id()).estado()).isEqualTo(EstadoSuscripcion.PENDIENTE);
+        assertThat(memoria.sesionesCreadas).hasSize(1);
+        assertThat(memoria.expiradas).isEmpty();
+    }
+
+    @Test
+    void siStripeFallaAlCrearLaSesionNoQuedaPendienteNiAuditoria() {
+        memoria.fallaAlCrear = new PasarelaSuscripcionesNoDisponibleException("Stripe respondió 502");
+
+        assertThatThrownBy(() -> servicio.iniciarPago(laura, "MENSUAL"))
+                .isInstanceOf(PasarelaSuscripcionesNoDisponibleException.class);
+
+        assertThat(memoria.suscripciones).isEmpty();
+        assertThat(servicio.actual(laura)).isEmpty();
+        assertThat(auditoria.registros()).isEmpty();
+
+        // Cuando Stripe vuelve, el pago se inicia normal.
+        memoria.fallaAlCrear = null;
+        assertThat(servicio.iniciarPago(laura, "MENSUAL").suscripcion().estado())
+                .isEqualTo(EstadoSuscripcion.PENDIENTE);
+        assertThat(memoria.suscripciones).hasSize(1);
+    }
+
+    @Test
+    void siStripeFallaAlRecrearUnaSesionVencidaLaPendienteQuedaTerminada() {
+        Suscripcion vieja = servicio.iniciarPago(laura, "MENSUAL").suscripcion();
+        memoria.sesiones.put(vieja.sesionPagoId(), EstadoSesion.VENCIDA);
+        memoria.fallaAlCrear = new PasarelaSuscripcionesNoDisponibleException("Stripe respondió 502");
+
+        assertThatThrownBy(() -> servicio.iniciarPago(laura, "MENSUAL"))
+                .isInstanceOf(PasarelaSuscripcionesNoDisponibleException.class);
+
+        assertThat(memoria.suscripciones).hasSize(1);
+        assertThat(memoria.suscripciones.get(vieja.id()).estado()).isNotEqualTo(EstadoSuscripcion.PENDIENTE);
+        assertThat(servicio.actual(laura).map(Suscripcion::estado)).isNotEqualTo(java.util.Optional.of(EstadoSuscripcion.PENDIENTE));
+    }
+
+    @Test
     void repetirElPagoDelMismoPlanRetomaLaSesionAbierta() {
         CheckoutSuscripcion primero = servicio.iniciarPago(laura, "MENSUAL");
 
