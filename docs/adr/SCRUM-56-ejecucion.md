@@ -54,3 +54,23 @@ AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify
 Resultado: **BUILD SUCCESS; 693 tests, 0 failures, 0 errors, 122 skipped**. Las suites de observabilidad, WireMock, SMTP falso y arquitectura se ejecutaron. Las pruebas PostgreSQL/Testcontainers quedaron omitidas localmente por falta de Docker; el workflow CI exige que se ejecuten en GitHub.
 
 La aceptación completa de alarmas entregadas, destinos y retención continúa externa y no se declara verificada: no hay collector ni ambiente desplegado configurado en el repositorio.
+
+## Correcciones solicitadas por CI del PR #34 (2026-12-01)
+
+El primer CI ejecutó 774 tests y detectó dos fallos: la prueba de Alpaca recibía `ResourceAccessException` en vez de la respuesta 503 esperada del WireMock; y el `ListAppender` de Logback leía perezosamente el MDC después de restaurarlo al cerrar `ProcessTrace`. Para estabilizar el límite HTTP, `AlpacaBrokerFailureEventIntegrationTest` usa un servidor HTTP local en loopback con respuesta 503 determinista. `CriticalSchedulerTraceIntegrationTest` captura cada evento con `prepareForDeferredProcessing()` en el instante de emisión.
+
+Prueba dirigida posterior a la corrección:
+
+```text
+AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B -Dtest=AlpacaBrokerFailureEventIntegrationTest,CriticalSchedulerTraceIntegrationTest test
+```
+
+Resultado: **BUILD SUCCESS; 3 tests, 0 failures, 0 errors, 0 skipped**.
+
+Verificación completa posterior a la corrección:
+
+```text
+AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify
+```
+
+Resultado: **BUILD SUCCESS; 693 tests, 0 failures, 0 errors, 122 skipped**. Las pruebas PostgreSQL/Testcontainers se omitieron por falta de Docker local. CI de GitHub debe volver a ejecutarse al subir esta corrección.

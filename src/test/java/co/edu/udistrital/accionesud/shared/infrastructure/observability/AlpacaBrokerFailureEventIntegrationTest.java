@@ -7,43 +7,39 @@ import co.edu.udistrital.accionesud.auth.application.dto.SolicitudAlta;
 import co.edu.udistrital.accionesud.auth.domain.exception.BrokerNoDisponibleException;
 import co.edu.udistrital.accionesud.auth.infrastructure.adapter.out.broker.AlpacaBrokerAdapter;
 import co.edu.udistrital.accionesud.auth.infrastructure.config.AuthProperties;
-import com.github.tomakehurst.wiremock.WireMockServer;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.web.client.RestClient;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.UUID;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.post;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AlpacaBrokerFailureEventIntegrationTest {
-    private static final WireMockServer alpaca = new WireMockServer(options().dynamicPort());
-
-    @BeforeAll static void iniciar() { alpaca.start(); }
-    @AfterAll static void detener() { alpaca.stop(); }
-
     @Test
-    void errorHttpDeBrokerEmiteEventoSeguroAntesDeMarcarAltaPendiente() {
+    void errorHttpDeBrokerEmiteEventoSeguroAntesDeMarcarAltaPendiente() throws Exception {
         String canary = "alpaca-broker-secret-canary";
         String key = canary + "-key";
         String secret = canary + "-secret";
-        alpaca.stubFor(post(urlEqualTo("/v1/accounts")).willReturn(aResponse().withStatus(503)
-                .withHeader("Content-Type", "application/json")
-                .withBody("{\"message\":\"" + canary + "\"}")));
+        HttpServer alpaca = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        alpaca.createContext("/v1/accounts", exchange -> {
+            byte[] body = ("{\"message\":\"" + canary + "\"}").getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(503, body.length);
+            try (var output = exchange.getResponseBody()) { output.write(body); }
+        });
+        alpaca.start();
         AuthProperties.Alpaca config = new AuthProperties.Alpaca();
-        config.setBaseUrl(alpaca.baseUrl());
+        String baseUrl = "http://127.0.0.1:" + alpaca.getAddress().getPort();
+        config.setBaseUrl(baseUrl);
         config.setApiKey(key);
         config.setApiSecret(secret);
-        AlpacaBrokerAdapter adapter = new AlpacaBrokerAdapter(RestClient.builder().baseUrl(alpaca.baseUrl()).build(), config);
+        AlpacaBrokerAdapter adapter = new AlpacaBrokerAdapter(RestClient.builder().baseUrl(baseUrl).build(), config);
 
         Logger logger = (Logger) LoggerFactory.getLogger("observability.events");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -71,6 +67,7 @@ class AlpacaBrokerFailureEventIntegrationTest {
             MDC.clear();
             logger.detachAppender(appender);
             appender.stop();
+            alpaca.stop(0);
         }
     }
 }

@@ -29,7 +29,7 @@ class CriticalSchedulerTraceIntegrationTest {
     void ejecucionesExitosasDeLosSeisJobsTienenTrazaYRestauranMdc() {
         List<String> traces = new ArrayList<>();
         Logger eventLogger = (Logger) LoggerFactory.getLogger("observability.events");
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        ListAppender<ILoggingEvent> appender = new SnapshotListAppender();
         appender.start();
         eventLogger.addAppender(appender);
         String parentTrace = "00000000-0000-0000-0000-000000000002";
@@ -67,7 +67,7 @@ class CriticalSchedulerTraceIntegrationTest {
     @Test
     void seisJobsEmitenFalloCorrelacionadoYRestauranMdc() {
         Logger logger = (Logger) LoggerFactory.getLogger("observability.events");
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        ListAppender<ILoggingEvent> appender = new SnapshotListAppender();
         appender.start();
         logger.addAppender(appender);
         String parentTrace = "00000000-0000-0000-0000-000000000001";
@@ -111,6 +111,14 @@ class CriticalSchedulerTraceIntegrationTest {
             MDC.clear();
             logger.detachAppender(appender);
             appender.stop();
+        }
+    }
+
+    /** Snapshot MDC at log time; Logback events otherwise resolve it lazily after ProcessTrace closes. */
+    private static final class SnapshotListAppender extends ListAppender<ILoggingEvent> {
+        @Override protected void append(ILoggingEvent event) {
+            event.prepareForDeferredProcessing();
+            super.append(event);
         }
     }
 }
