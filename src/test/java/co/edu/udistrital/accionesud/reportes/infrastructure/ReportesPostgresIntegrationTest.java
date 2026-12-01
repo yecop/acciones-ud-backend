@@ -252,17 +252,20 @@ class ReportesPostgresIntegrationTest extends PostgresSpringSupport {
 
     @Test
     void movimientosSoloSumanCompletados() throws Exception {
-        insertarMovimiento(cuenta, "DEPOSITO", "COMPLETADO", "12.00", "2026-01-03T00:00:00Z", "2026-01-03T01:00:00Z");
+        insertarMovimiento(cuenta, "DEPOSITO", "COMPLETADO", "100.00", "2026-01-03T00:00:00Z", "2026-01-03T01:00:00Z");
+        insertarMovimiento(cuenta, "RETIRO", "COMPLETADO", "100.00", "2026-01-03T00:30:00Z", "2026-01-03T01:30:00Z");
+        insertarMovimiento(cuenta, "RESERVA", "COMPLETADO", "40.00", "2026-01-03T00:45:00Z", "2026-01-03T01:45:00Z");
         insertarMovimiento(cuenta, "RETIRO", "PENDIENTE", "30.00", "2026-01-03T00:00:00Z", null);
         insertarMovimiento(cuenta, "LIBERACION", "FALLIDO", "20.00", "2026-01-03T00:00:00Z", "2026-01-03T02:00:00Z");
         insertarMovimiento(cuenta, "RESERVA", "CANCELADO", "15.00", "2026-01-03T00:00:00Z", "2026-01-03T03:00:00Z");
         reporteUsuario(inversionista, DESDE, HASTA).andExpect(status().isOk())
-                .andExpect(jsonPath("$.movimientos.totalRegistros").value(4))
-                .andExpect(jsonPath("$.movimientos.porEstado.COMPLETADO").value(1))
+                .andExpect(jsonPath("$.movimientos.totalRegistros").value(6))
+                .andExpect(jsonPath("$.movimientos.porEstado.COMPLETADO").value(3))
                 .andExpect(jsonPath("$.movimientos.porEstado.PENDIENTE").value(1))
                 .andExpect(jsonPath("$.movimientos.porEstado.FALLIDO").value(1))
                 .andExpect(jsonPath("$.movimientos.porEstado.CANCELADO").value(1))
-                .andExpect(jsonPath("$.movimientos.montoCompletado").value("12.00"));
+                .andExpect(jsonPath("$.movimientos.montoCompletado").value("0.00"))
+                .andExpect(jsonPath("$.resumenPorDia[0].montoMovimientosCompletados").value("0.00"));
     }
 
     @Test

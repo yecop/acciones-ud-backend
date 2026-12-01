@@ -11,7 +11,7 @@
 | C4 | `periodoUTCIncluyeDesdeYExcluyeHasta` | Filas en `desde`, en `hasta` y en el mismo instante expresado con offset `-05:00` | Incluye solo `desde`; excluye `hasta`; offsets normalizados a UTC | PG |
 | C5 | `periodoVacioDevuelveCeros` | Ventana sin filas y rango de longitud cero | Colecciones vacías, mapas vacíos, agregados `0.00` | PG |
 | C5 | `parametrosPeriodoInvalidosSeRechazan` | `desde > hasta`, fecha malformada y parámetro ausente | HTTP 400 `VALIDACION_FALLIDA`; no se consultan las fuentes | PG |
-| C6 | `movimientosSoloSumanCompletados` | DEPOSITO completado, RETIRO pendiente, LIBERACION fallida y RESERVA cancelada | Conteos por estado completos; monto agregado solo DEPOSITO completado | PG |
+| C6 | `movimientosSoloSumanCompletados` | DEPOSITO y RETIRO completados por el mismo monto, RESERVA completada, más movimientos no completados de otros estados | Conteos por estado completos; neto DEPOSITO menos RETIRO es cero y RESERVA no infla el flujo | PG |
 | C6 | `movimientoNoCompletadoUsaFechaDeCreacion` | Movimiento fallido creado antes de `hasta` con `completado_en` después de `hasta` | Se incluye según `creado_en`, no por `completado_en`; no suma monto completado | PG |
 | C7 | `transaccionesSimuladasSeIncluyenSinComisionInventada` | Una simulada y una real, con comisión solo en la real | Dos transacciones; flag y sumas separadas; comisión simulada cero/ausente | PG |
 | C8 | `pnlRealizadoUsaCostoPromedioIncluyendoComision` | Compras sucesivas con fees, venta parcial en periodo, fee liquidado tras `hasta` y otra venta en el límite excluido | P&L de ventas interiores = venta bruta − fee venta − costo promedio asignado con fees de compra; fee histórico por ejecución; límite `hasta` excluido; escala 2 | PG |

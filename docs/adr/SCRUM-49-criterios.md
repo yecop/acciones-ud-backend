@@ -49,9 +49,11 @@ son bajo demanda y JSON para inversionistas y comisionistas.
 ### C6 — Movimientos realizados
 
 - **CUÁNDO:** existen movimientos completados, pendientes, fallidos y cancelados.
-- **ENTONCES:** todos aparecen dentro de su ventana temporal, pero `montoCompletado` suma solo los
-  `COMPLETADO`; conteos por estado reflejan las cuatro categorías. La fecha de un movimiento fallido,
-  pendiente o cancelado es `creado_en`, aunque tenga `completado_en`.
+- **ENTONCES:** todos aparecen dentro de su ventana temporal y los conteos por estado reflejan las
+  cuatro categorías. `montoCompletado` calcula el flujo neto externo: depósitos suman, retiros restan
+  y movimientos internos (`RESERVA`, `LIBERACION`, `LIQUIDACION`) no alteran el neto; todos requieren
+  estado `COMPLETADO`. La fecha de un movimiento no completado es `creado_en`, aunque tenga
+  `completado_en`.
 - **Verificación:** `movimientosSoloSumanCompletados` y `movimientoNoCompletadoUsaFechaDeCreacion` (PG).
 
 ### C7 — Transacciones simuladas

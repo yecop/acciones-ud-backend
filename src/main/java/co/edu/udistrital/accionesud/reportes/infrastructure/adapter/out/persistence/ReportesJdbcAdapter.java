@@ -210,13 +210,21 @@ public class ReportesJdbcAdapter implements ReportesRepositoryPort {
         long total = estados.values().stream().mapToLong(Long::longValue).sum();
         long completados = estados.getOrDefault("COMPLETADO", 0L);
         BigDecimal monto = suma("""
-                SELECT coalesce(sum(monto),0) FROM movimiento_fondos WHERE cuenta_id=? AND estado='COMPLETADO'
+                SELECT coalesce(sum(CASE tipo
+                    WHEN 'DEPOSITO' THEN monto
+                    WHEN 'RETIRO' THEN -monto
+                    ELSE 0
+                END),0) FROM movimiento_fondos WHERE cuenta_id=? AND estado='COMPLETADO'
                   AND %s>=? AND %s<?
                 """.formatted(FECHA_EVENTO_MOVIMIENTO, FECHA_EVENTO_MOVIMIENTO), cuentaId, ts(desde), ts(hasta));
         jdbc.query("""
                 SELECT (%s AT TIME ZONE 'UTC')::date fecha,
                        count(*) FILTER (WHERE estado='COMPLETADO') completados,
-                       coalesce(sum(monto) FILTER (WHERE estado='COMPLETADO'),0) monto
+                       coalesce(sum(CASE tipo
+                           WHEN 'DEPOSITO' THEN monto
+                           WHEN 'RETIRO' THEN -monto
+                           ELSE 0
+                       END) FILTER (WHERE estado='COMPLETADO'),0) monto
                 FROM movimiento_fondos WHERE cuenta_id=? AND %s>=? AND %s<?
                 GROUP BY fecha
                 """.formatted(FECHA_EVENTO_MOVIMIENTO, FECHA_EVENTO_MOVIMIENTO, FECHA_EVENTO_MOVIMIENTO), rs -> {
