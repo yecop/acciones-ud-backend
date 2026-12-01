@@ -2,11 +2,17 @@ package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persiste
 
 import co.edu.udistrital.accionesud.cuenta.domain.exception.ConflictoIdempotenciaException;
 import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCreada;
-import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesRepositorioPort;
+import co.edu.udistrital.accionesud.ordenes.application.dto.HistorialOrden;
+import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenResumen;
+import co.edu.udistrital.accionesud.ordenes.application.dto.PaginaOrdenes;
+import co.edu.udistrital.accionesud.ordenes.application.dto.TransaccionOrden;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoEncontradaException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
 import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -16,7 +22,7 @@ import java.util.UUID;
  * Respaldo de desarrollo sin base de datos. Solo conserva la orden y la clave en memoria:
  * no reserva efectivo ni acciones y no debe utilizarse en pruebas de persistencia o rollback.
  */
-public class OrdenesEnMemoriaAdapter implements OrdenesPort {
+public class OrdenesEnMemoriaAdapter implements OrdenesRepositorioPort {
     private record Entrada(String hash, OrdenCreada orden) { }
     private final Map<String, Entrada> ordenes = new HashMap<>();
 
@@ -40,5 +46,23 @@ public class OrdenesEnMemoriaAdapter implements OrdenesPort {
         OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
         ordenes.put(inversionistaId + ":" + clave, new Entrada(hash, creada));
         return creada;
+    }
+
+    @Override
+    public PaginaOrdenes<OrdenResumen> listar(UUID inversionistaId, String estado, String ticker,
+                                              Instant desde, Instant hasta, int pagina, int tamano) {
+        return new PaginaOrdenes<>(List.of(), pagina, tamano, 0, 0);
+    }
+
+    @Override public Optional<OrdenResumen> buscar(UUID inversionistaId, UUID ordenId) { return Optional.empty(); }
+    @Override public PaginaOrdenes<HistorialOrden> historial(UUID inversionistaId, UUID ordenId, int pagina, int tamano) {
+        throw new OrdenNoEncontradaException();
+    }
+    @Override public PaginaOrdenes<TransaccionOrden> transacciones(UUID inversionistaId, UUID ordenId,
+                                                                     int pagina, int tamano) {
+        throw new OrdenNoEncontradaException();
+    }
+    @Override public void cancelar(UUID inversionistaId, UUID ordenId, UUID actorId, String traceId) {
+        throw new OrdenNoEncontradaException();
     }
 }

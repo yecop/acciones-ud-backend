@@ -84,6 +84,76 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
     }
 
     @Test
+    void cancelarCompraLiberaFondosYAgregaHistorialDeFormaAtómica() {
+        var creada = ejecutar(compra("cancelar-compra", "huella-cancelar-compra", new BigDecimal("100.00")));
+        transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(), usuarioId, "trace-cancelar"));
+
+        assertEquals("CANCELADA", jdbc.queryForObject("SELECT e.nombre FROM orden o JOIN estado_orden e "
+                + "ON e.id=o.estado_orden_id WHERE o.id=?", String.class, creada.id()));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?",
+                Integer.class, creada.id()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM movimiento_fondos WHERE orden_id=? "
+                + "AND tipo='LIBERACION' AND trace_id='trace-cancelar'", Integer.class, creada.id()));
+        assertEquals(0, new BigDecimal("1000.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        assertEquals(0, new BigDecimal("0.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+    }
+
+    @Test
+    void cancelarVentaLiberaAccionesReservadas() {
+        jdbc.update("INSERT INTO posicion(cuenta_id, accion_id, cantidad, precio_promedio_compra) VALUES (?, ?, 8, 90.00)",
+                cuentaId, accionId);
+        var creada = ejecutar(venta("cancelar-venta", "huella-cancelar-venta", 3));
+        transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(), usuarioId, "trace-cancelar"));
+
+        assertEquals(0, jdbc.queryForObject("SELECT cantidad_reservada FROM posicion WHERE cuenta_id=? AND accion_id=?",
+                Integer.class, cuentaId, accionId));
+        assertEquals("CANCELADA", jdbc.queryForObject("SELECT e.nombre FROM orden o JOIN estado_orden e "
+                + "ON e.id=o.estado_orden_id WHERE o.id=?", String.class, creada.id()));
+    }
+
+    @Test
+    void listaOrdenesPorPropietarioConFiltrosYPaginacion() {
+        ejecutar(compra("listar-a", "huella-listar-a", new BigDecimal("100.00")));
+        ejecutar(compra("listar-b", "huella-listar-b", new BigDecimal("100.00")));
+        var pagina = adapter.listar(usuarioId, "PENDIENTE", "AAPL", null, null, 0, 1);
+
+        assertEquals(1, pagina.contenido().size());
+        assertEquals(2, pagina.totalElementos());
+        assertEquals(2, pagina.totalPaginas());
+        assertEquals(0, adapter.listar(UUID.randomUUID(), null, null, null, null, 0, 10).totalElementos());
+    }
+
+    @Test
+    void consultasHistorialYTransaccionesVerificanTitularidad() {
+        var creada = ejecutar(compra("consultar-trazabilidad", "huella-consultar-trazabilidad",
+                new BigDecimal("100.00")));
+        var historial = adapter.historial(usuarioId, creada.id(), 0, 10);
+        var transacciones = adapter.transacciones(usuarioId, creada.id(), 0, 10);
+
+        assertEquals(1, historial.totalElementos());
+        assertEquals(usuarioId, historial.contenido().get(0).cambiadoPorId());
+        assertEquals(0, transacciones.totalElementos());
+        assertThrows(co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoEncontradaException.class,
+                () -> adapter.historial(UUID.randomUUID(), creada.id(), 0, 10));
+        assertThrows(co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoEncontradaException.class,
+                () -> adapter.transacciones(UUID.randomUUID(), creada.id(), 0, 10));
+    }
+
+    @Test
+    void noPermiteCancelarOrdenDeOtroUsuarioNiOrdenNoPendiente() {
+        var creada = ejecutar(compra("cancelar-no-propietario", "huella-no-propietario", new BigDecimal("100.00")));
+        assertThrows(co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoEncontradaException.class,
+                () -> transaccion.executeWithoutResult(status -> adapter.cancelar(UUID.randomUUID(), creada.id(),
+                        usuarioId, "trace-cancelar")));
+        transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(), usuarioId, "trace-cancelar"));
+        assertThrows(co.edu.udistrital.accionesud.ordenes.domain.exception.TransicionOrdenNoPermitidaException.class,
+                () -> transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(),
+                        usuarioId, "trace-cancelar")));
+    }
+
+    @Test
     void persisteLaAperturaProgramadaCuandoLaOrdenSeEncola() {
         Instant apertura = Instant.parse("2026-12-01T14:30:00Z");
         transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", LadoOrden.COMPRA,

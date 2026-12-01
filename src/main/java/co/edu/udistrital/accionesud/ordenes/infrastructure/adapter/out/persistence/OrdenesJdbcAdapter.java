@@ -5,7 +5,13 @@ import co.edu.udistrital.accionesud.cuenta.domain.exception.FondosInsuficientesE
 import co.edu.udistrital.accionesud.cuenta.domain.exception.CuentaNoEncontradaException;
 import co.edu.udistrital.accionesud.mercado.domain.exception.AccionNoEncontradaException;
 import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCreada;
-import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesRepositorioPort;
+import co.edu.udistrital.accionesud.ordenes.application.dto.HistorialOrden;
+import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenResumen;
+import co.edu.udistrital.accionesud.ordenes.application.dto.PaginaOrdenes;
+import co.edu.udistrital.accionesud.ordenes.application.dto.TransaccionOrden;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoEncontradaException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.TransicionOrdenNoPermitidaException;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.AccionesInsuficientesException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
 import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
@@ -15,11 +21,13 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.Optional;
+import java.util.List;
+import java.util.ArrayList;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Persiste orden, reserva y primer estado dentro de la transacción de aplicación. */
-public class OrdenesJdbcAdapter implements OrdenesPort {
+public class OrdenesJdbcAdapter implements OrdenesRepositorioPort {
     private final JdbcTemplate jdbc;
 
     public OrdenesJdbcAdapter(JdbcTemplate jdbc) { this.jdbc = Objects.requireNonNull(jdbc); }
@@ -117,6 +125,126 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
                 WHERE cuenta_id=? AND accion_id=? AND cantidad-cantidad_reservada>=?
                 """, cantidad, cuentaId, accionId, cantidad);
         if (filas != 1) throw new AccionesInsuficientesException();
+    }
+
+    private static final String SELECT_ORDEN = """
+            SELECT o.id, a.ticker, o.lado, t.nombre AS tipo, e.nombre AS estado, o.cantidad,
+                   o.precio_limite, o.precio_stop, o.precio_referencia, o.monto_reservado,
+                   o.encolada, o.creada_en, o.enviada_a_mercado_en, o.trace_id
+            FROM orden o JOIN cuenta_corretaje c ON c.id=o.cuenta_id
+            JOIN accion a ON a.id=o.accion_id JOIN tipo_orden t ON t.id=o.tipo_orden_id
+            JOIN estado_orden e ON e.id=o.estado_orden_id
+            """;
+    private static final org.springframework.jdbc.core.RowMapper<OrdenResumen> MAPA_ORDEN = (rs, i) ->
+            new OrdenResumen(rs.getObject("id", UUID.class), rs.getString("ticker"), rs.getString("lado"),
+                    rs.getString("tipo"), rs.getString("estado"), rs.getInt("cantidad"),
+                    rs.getBigDecimal("precio_limite"), rs.getBigDecimal("precio_stop"),
+                    rs.getBigDecimal("precio_referencia"), rs.getBigDecimal("monto_reservado"),
+                    rs.getBoolean("encolada"), rs.getTimestamp("creada_en").toInstant(),
+                    rs.getTimestamp("enviada_a_mercado_en") == null ? null : rs.getTimestamp("enviada_a_mercado_en").toInstant(),
+                    rs.getString("trace_id"));
+
+    @Override
+    public PaginaOrdenes<OrdenResumen> listar(UUID inversionistaId, String estado, String ticker,
+                                               Instant desde, Instant hasta, int pagina, int tamano) {
+        StringBuilder where = new StringBuilder(" WHERE c.inversionista_id=?");
+        List<Object> args = new ArrayList<>(); args.add(inversionistaId);
+        if (estado != null) { where.append(" AND e.nombre=?"); args.add(estado); }
+        if (ticker != null) { where.append(" AND upper(a.ticker)=upper(?)"); args.add(ticker); }
+        if (desde != null) { where.append(" AND o.creada_en>=?"); args.add(Timestamp.from(desde)); }
+        if (hasta != null) { where.append(" AND o.creada_en<=?"); args.add(Timestamp.from(hasta)); }
+        long total = jdbc.queryForObject("SELECT count(*) FROM orden o JOIN cuenta_corretaje c ON c.id=o.cuenta_id "
+                + "JOIN accion a ON a.id=o.accion_id JOIN estado_orden e ON e.id=o.estado_orden_id" + where,
+                Long.class, args.toArray());
+        args.add(tamano); args.add(pagina * tamano);
+        List<OrdenResumen> filas = jdbc.query(SELECT_ORDEN + where
+                + " ORDER BY o.creada_en DESC, o.id DESC LIMIT ? OFFSET ?", MAPA_ORDEN, args.toArray());
+        return pagina(filas, pagina, tamano, total);
+    }
+
+    @Override
+    public Optional<OrdenResumen> buscar(UUID inversionistaId, UUID ordenId) {
+        return jdbc.query(SELECT_ORDEN + " WHERE c.inversionista_id=? AND o.id=?", MAPA_ORDEN,
+                inversionistaId, ordenId).stream().findFirst();
+    }
+
+    @Override
+    public PaginaOrdenes<HistorialOrden> historial(UUID inversionistaId, UUID ordenId, int pagina, int tamano) {
+        asegurarOrden(inversionistaId, ordenId);
+        Long total = jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?", Long.class, ordenId);
+        List<HistorialOrden> filas = jdbc.query("""
+                SELECT e.nombre, h.cambiado_por_id, h.motivo, h.fecha, h.precio_referencia, h.trace_id
+                FROM orden_historial_estado h JOIN estado_orden e ON e.id=h.estado_orden_id
+                WHERE h.orden_id=? ORDER BY h.fecha DESC, h.id DESC LIMIT ? OFFSET ?
+                """, (rs, i) -> new HistorialOrden(rs.getString(1), rs.getObject(2, UUID.class), rs.getString(3),
+                rs.getTimestamp(4).toInstant(), rs.getBigDecimal(5), rs.getString(6)), ordenId, tamano, pagina * tamano);
+        return pagina(filas, pagina, tamano, total);
+    }
+
+    @Override
+    public PaginaOrdenes<TransaccionOrden> transacciones(UUID inversionistaId, UUID ordenId, int pagina, int tamano) {
+        asegurarOrden(inversionistaId, ordenId);
+        Long total = jdbc.queryForObject("SELECT count(*) FROM transaccion WHERE orden_id=?", Long.class, ordenId);
+        List<TransaccionOrden> filas = jdbc.query("""
+                SELECT id, cantidad_ejecutada, precio_ejecucion, ejecutada_en, referencia_externa, simulada, trace_id
+                FROM transaccion WHERE orden_id=? ORDER BY ejecutada_en DESC, id DESC LIMIT ? OFFSET ?
+                """, (rs, i) -> new TransaccionOrden(rs.getObject(1, UUID.class), rs.getInt(2), rs.getBigDecimal(3),
+                rs.getTimestamp(4).toInstant(), rs.getString(5), rs.getBoolean(6), rs.getString(7)),
+                ordenId, tamano, pagina * tamano);
+        return pagina(filas, pagina, tamano, total);
+    }
+
+    private void asegurarOrden(UUID inversionistaId, UUID ordenId) {
+        if (jdbc.query("SELECT 1 FROM orden o JOIN cuenta_corretaje c ON c.id=o.cuenta_id WHERE c.inversionista_id=? AND o.id=?",
+                (rs, i) -> rs.getInt(1), inversionistaId, ordenId).isEmpty()) throw new OrdenNoEncontradaException();
+    }
+
+    private static <T> PaginaOrdenes<T> pagina(List<T> filas, int pagina, int tamano, long total) {
+        return new PaginaOrdenes<>(filas, pagina, tamano, total, total == 0 ? 0 : (int) ((total + tamano - 1) / tamano));
+    }
+
+    @Override
+    public void cancelar(UUID inversionistaId, UUID ordenId, UUID actorId, String traceId) {
+        Object[] datos = jdbc.query("""
+                SELECT o.cuenta_id, o.accion_id, o.lado, o.estado_orden_id, e.nombre, o.cantidad,
+                       o.monto_reservado, o.precio_referencia, o.client_order_id, o.broker_order_id,
+                       o.enviada_a_mercado_en
+                FROM orden o JOIN cuenta_corretaje c ON c.id=o.cuenta_id JOIN estado_orden e ON e.id=o.estado_orden_id
+                WHERE c.inversionista_id=? AND o.id=? FOR UPDATE OF o, c
+                """, (rs, i) -> new Object[]{rs.getObject(1, UUID.class), rs.getInt(2), rs.getString(3),
+                rs.getInt(4), rs.getString(5), rs.getInt(6), rs.getBigDecimal(7), rs.getBigDecimal(8),
+                rs.getString(9), rs.getString(10), rs.getTimestamp(11)}, inversionistaId, ordenId)
+                .stream().findFirst().orElseThrow(OrdenNoEncontradaException::new);
+        String estado = (String) datos[4];
+        if ((int) datos[3] != 1 || datos[8] != null || datos[9] != null || datos[10] != null)
+            throw new TransicionOrdenNoPermitidaException(estado);
+        UUID cuentaId = (UUID) datos[0]; int accionId = (int) datos[1];
+        String lado = (String) datos[2]; int cantidad = (int) datos[5];
+        BigDecimal monto = (BigDecimal) datos[6]; Instant ahora = Instant.now();
+        if ("COMPRA".equals(lado) && monto != null && monto.signum() > 0) {
+            int filas = jdbc.update("""
+                    UPDATE cuenta_corretaje SET saldo_disponible=saldo_disponible+?, saldo_reservado=saldo_reservado-?
+                    WHERE id=? AND saldo_reservado>=?
+                    """, monto, monto, cuentaId, monto);
+            if (filas != 1) throw new IllegalStateException("No se pudo liberar la reserva de fondos");
+            jdbc.update("""
+                    INSERT INTO movimiento_fondos(id, cuenta_id, tipo, estado, monto, moneda, clave_idempotencia,
+                        orden_id, trace_id, creado_en, completado_en)
+                    VALUES (?, ?, 'LIBERACION', 'COMPLETADO', ?, 'USD', ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), cuentaId, monto, "liberacion-orden-" + ordenId, ordenId,
+                    traceId, Timestamp.from(ahora), Timestamp.from(ahora));
+        } else if ("VENTA".equals(lado)) {
+            int filas = jdbc.update("UPDATE posicion SET cantidad_reservada=cantidad_reservada-? "
+                    + "WHERE cuenta_id=? AND accion_id=? AND cantidad_reservada>=?", cantidad, cuentaId, accionId, cantidad);
+            if (filas != 1) throw new IllegalStateException("No se pudo liberar la reserva de acciones");
+        }
+        jdbc.update("UPDATE orden SET estado_orden_id=5 WHERE id=?", ordenId);
+        jdbc.update("""
+                INSERT INTO orden_historial_estado(orden_id, estado_orden_id, cambiado_por_id, motivo, fecha,
+                    precio_referencia, precio_observado_en, trace_id)
+                VALUES (?, 5, ?, 'Cancelada por el usuario', ?, ?, ?, ?)
+                """, ordenId, actorId, Timestamp.from(ahora),
+                datos[7] == null ? BigDecimal.ZERO : datos[7], Timestamp.from(ahora), traceId);
     }
 
 }
