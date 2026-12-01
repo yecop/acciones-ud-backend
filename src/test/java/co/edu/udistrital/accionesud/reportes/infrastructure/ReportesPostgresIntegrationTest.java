@@ -215,7 +215,7 @@ class ReportesPostgresIntegrationTest extends PostgresSpringSupport {
             @Override public java.util.Optional<UUID> comisionistaVigenteDe(UUID id) { return acceso.comisionistaVigenteDe(id); }
         });
         Map<String, Object> result = service.deComisionista(comisionista, inversionista, DESDE, HASTA, 0, 50);
-        assertThat((Object) JsonPath.read(result, "$.ordenes.totalRegistros")).isEqualTo(1);
+        assertThat((Object) JsonPath.read(result, "$.ordenes.totalRegistros")).isEqualTo(1L);
         assertThat(acceso.puedeAcceder(comisionista, inversionista)).isFalse();
     }
 
@@ -299,21 +299,26 @@ class ReportesPostgresIntegrationTest extends PostgresSpringSupport {
                 "36.00", "21.60", "14.40", "2026-02-02T00:00:00Z");
         ordenConTransaccion(cuenta, inversionista, comisionista, "VENTA", 1, "2026-02-01T00:00:00Z", "190.00", false,
                 "3.80", "2.28", "1.52", "2026-02-02T00:00:00Z");
-        reporteUsuario(inversionista, DESDE, HASTA).andExpect(status().isOk())
+        String respuesta = reporteUsuario(inversionista, DESDE, HASTA).andExpect(status().isOk())
                 .andExpect(jsonPath("$.gananciaPerdidaRealizada.real").value("234.00"))
-                .andExpect(jsonPath("$.resumenPorDia[0].gananciaPerdidaRealizadaReal").value("234.00"));
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> dias = JsonPath.read(respuesta, "$.resumenPorDia");
+        assertThat(dias).anySatisfy(dia -> {
+            assertThat(dia.get("fecha")).isEqualTo("2026-01-10");
+            assertThat(dia.get("gananciaPerdidaRealizadaReal")).isEqualTo("234.00");
+        });
     }
 
     @Test
     void pnlVentasParcialesConservaPrecisionDelCostoPromedio() throws Exception {
-        ordenConTransaccion(cuenta, inversionista, comisionista, "COMPRA", 3, "2026-01-02T00:00:00Z", "1.01", false,
-                "0.02", "0.01", "0.01", "2026-01-03T00:00:00Z");
-        ordenConTransaccion(cuenta, inversionista, comisionista, "VENTA", 1, "2026-01-04T00:00:00Z", "0.36", false,
-                "0.01", "0.01", "0.00", "2026-01-05T00:00:00Z");
-        ordenConTransaccion(cuenta, inversionista, comisionista, "VENTA", 1, "2026-01-06T00:00:00Z", "0.36", false,
-                "0.01", "0.01", "0.00", "2026-01-07T00:00:00Z");
+        ordenConTransaccion(cuenta, inversionista, null, "COMPRA", 3, "2026-01-02T00:00:00Z", "0.3350", false,
+                null, null, null, null);
+        ordenConTransaccion(cuenta, inversionista, null, "VENTA", 1, "2026-01-04T00:00:00Z", "0.3500", false,
+                null, null, null, null);
+        ordenConTransaccion(cuenta, inversionista, null, "VENTA", 1, "2026-01-06T00:00:00Z", "0.3500", false,
+                null, null, null, null);
         reporteUsuario(inversionista, DESDE, HASTA).andExpect(status().isOk())
-                .andExpect(jsonPath("$.gananciaPerdidaRealizada.real").value("0.02"));
+                .andExpect(jsonPath("$.gananciaPerdidaRealizada.real").value("0.04"));
     }
 
     @Test

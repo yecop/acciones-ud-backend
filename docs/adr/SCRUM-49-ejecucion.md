@@ -14,6 +14,8 @@ Los 19 tests PostgreSQL de SCRUM-49 están entre los 141 omitidos. El resultado 
 
 ## Verificación requerida en CI
 
-La primera ejecución de CI para el PR #30 sí levantó Docker y ejecutó los 19 tests PostgreSQL, y detectó que `JdbcTemplate` no puede inferir el tipo SQL de `Instant` pasado a `queryForObject`: 14 aserciones recibieron HTTP 500 y 1 test concurrente falló con `BadSqlGrammarException`. Se corrigieron los parámetros de rango para pasar `Timestamp` explícitos a las consultas de agregación. Esta corrección está pendiente de una nueva ejecución CI; actualizar aquí sus resultados antes de aprobar.
+La primera ejecución de CI para el PR #30 sí levantó Docker y ejecutó los 19 tests PostgreSQL, y detectó que `JdbcTemplate` no puede inferir el tipo SQL de `Instant` pasado a `queryForObject`: 14 aserciones recibieron HTTP 500 y 1 test concurrente falló con `BadSqlGrammarException`. Se corrigieron los parámetros de rango para pasar `Timestamp` explícitos a las consultas de agregación.
+
+La segunda ejecución (`46570320641`) ejecutó los 19 tests y dejó 3 fallos, sin errores ni omisiones: la aserción concurrente comparaba `Integer` con `Long`; el test diario asumía que la fecha de venta era el primer día del resumen; y el caso de precisión parcial tenía valores de fixture incorrectos para un precio por acción. Se corrigieron los tres tests/fixtures. La nueva ejecución CI de la revisión actual queda pendiente.
 
 El checklist debe marcar como pendiente cualquier criterio cuyo test de integración haya fallado o haya sido omitido.

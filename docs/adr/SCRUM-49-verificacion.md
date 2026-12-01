@@ -22,11 +22,11 @@ fase.
 
 La suite general local terminó correctamente antes de la corrección reportada por CI:
 `./mvnw -B clean verify` → **697 tests, 0 fallos, 0 errores, 141 omitidos**. Los 19 tests
-PostgreSQL quedaron omitidos localmente por falta de Docker. La primera CI del PR #30 sí los ejecutó,
-pero falló: el `JdbcTemplate` recibió `Instant` sin tipo explícito en parámetros de agregación; 14
-respuestas fueron HTTP 500 y un test terminó con `BadSqlGrammarException`. Los parámetros de
-agregación ya se cambiaron a `Timestamp`; esta corrección requiere una nueva CI. Ningún criterio se
-marca PASS hasta esa verificación.
+PostgreSQL quedaron omitidos localmente por falta de Docker. La primera CI del PR #30 detectó
+parámetros `Instant` incompatibles con `JdbcTemplate` (14 fallos y 1 error); esa corrección se envió.
+La segunda CI ejecutó los 19 tests, sin errores/omisiones, pero encontró tres fallos en una aserción
+de tipo numérico, la fecha elegida en una aserción diaria y los valores del fixture de costo promedio.
+Se corrigieron y requieren otra ejecución CI. Ningún criterio se marca PASS hasta esa verificación.
 
 ## Riesgos residuales
 
