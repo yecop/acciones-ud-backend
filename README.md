@@ -174,6 +174,8 @@ para validar `clean verify` en CI.
 | GET | `/api/v1/estrategias` | estrategias de sus clientes (rol COMISIONISTA) |
 | POST | `/api/v1/estrategias` | crea una estrategia para un cliente |
 | PATCH | `/api/v1/estrategias/{id}` | cambia nombre, descripción o estado |
+| GET | `/api/v1/reportes/usuario` | reporte JSON del inversionista autenticado (`desde`, `hasta`, `pagina`, `tamano`) |
+| GET | `/api/v1/reportes/comisionista` | reporte JSON de un cliente vigente (`clienteId`, `desde`, `hasta`, `pagina`, `tamano`) |
 | GET | `/api/v1/propuestas` | propuestas del cliente o del comisionista (`estado`, `clienteId`) |
 | GET | `/api/v1/propuestas/{id}` | detalle con historial; 404 si no es tuya |
 | POST | `/api/v1/propuestas` | el comisionista crea una propuesta para su cliente |
