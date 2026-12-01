@@ -29,7 +29,10 @@ public interface OrdenAlpacaRepositoryPort {
     /** Órdenes con aceptación no confirmada o estado incierto, para el reconciliador. */
     List<OrdenLocal> pendientesDeSincronizacion();
 
-    /** [C8-MAYOR] Contador persistido: se incrementa ANTES del POST y devuelve el nuevo valor. */
+    /**
+     * [C8-MAYOR] Registra atómicamente el intento ANTES del POST y devuelve el nuevo contador.
+     * Devuelve {@code 0} si la orden ya no admite envío (por ejemplo, porque fue cancelada).
+     */
     int registrarIntento(String clientOrderId, Instant ahora);
 
     /** Contador actual persistido (0 si nunca se intentó). */

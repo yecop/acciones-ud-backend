@@ -1,12 +1,14 @@
 package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.alpaca;
 
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EnviarOrdenAlpacaUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort.OrdenLocal;
 import co.edu.udistrital.accionesud.ordenes.application.service.EnviarOrdenAlpacaService;
 import co.edu.udistrital.accionesud.ordenes.application.service.ReconciliarOrdenesService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SincronizadorOrdenesService;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.BrokerOrdenesIncertidumbreException;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenAlpacaRechazadaException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoPendienteParaEnvioException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.EstadoExterno;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.alpaca.AlpacaOrdenesAdapter.Espera;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenAlpacaEnMemoriaAdapter;
@@ -41,6 +43,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -62,6 +65,9 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 /**
  * Matriz SCRUM-43 contra WireMock (nunca contra Alpaca sandbox). Cubre éxito, rechazo, timeout,
@@ -209,6 +215,24 @@ class AlpacaOrdenesWireMockTest {
         alpaca.verify(postRequestedFor(urlEqualTo(RUTA_POST))
                 .withHeader("APCA-API-KEY-ID", equalTo(CLAVE))
                 .withHeader("APCA-API-SECRET-KEY", equalTo(SECRETO)));
+    }
+
+    @Test
+    void siLaCancelacionGanaAntesDeRegistrarElIntentoNoSeHacePost() {
+        OrdenAlpacaRepositoryPort repositorioCancelado = org.mockito.Mockito.mock(OrdenAlpacaRepositoryPort.class);
+        when(repositorioCancelado.intentosEnvio(anyString())).thenReturn(0);
+        when(repositorioCancelado.primerIntentoEn(anyString())).thenReturn(Optional.empty());
+        when(repositorioCancelado.registrarIntento(anyString(), any(Instant.class))).thenReturn(0);
+        var adaptadorTrasCancelacion = new AlpacaOrdenesAdapter(HttpClient.newHttpClient(), new ObjectMapper(), config,
+                reloj, duracion -> esperas.add(duracion), new SingleFlightLocalAdapter(),
+                repositorioCancelado, registrador());
+        var solicitud = new OrdenBroker.Solicitud(idOrden.toString(), orden.ticker(), orden.lado(), orden.cantidad(),
+                orden.tipo(), orden.precioLimite(), orden.precioStop());
+
+        assertThatThrownBy(() -> adaptadorTrasCancelacion.enviar(solicitud))
+                .isInstanceOf(OrdenNoPendienteParaEnvioException.class);
+
+        assertThat(posts()).as("el registro condicional rechazó la orden cancelada antes del POST").isZero();
     }
 
     @Test

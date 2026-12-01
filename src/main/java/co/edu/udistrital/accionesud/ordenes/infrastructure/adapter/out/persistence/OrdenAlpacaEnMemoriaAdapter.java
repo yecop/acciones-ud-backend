@@ -92,6 +92,10 @@ public class OrdenAlpacaEnMemoriaAdapter implements OrdenAlpacaRepositoryPort {
 
     @Override
     public int registrarIntento(String clientOrderId, Instant ahora) {
+        Integer estado = estadosInternos.get(clientOrderId);
+        if (!ordenes.containsKey(clientOrderId) || estado == null || (estado != 1 && estado != 8)) {
+            return 0;
+        }
         primerosIntentos.putIfAbsent(clientOrderId, ahora);
         return intentos.merge(clientOrderId, 1, Integer::sum);
     }
@@ -102,6 +106,10 @@ public class OrdenAlpacaEnMemoriaAdapter implements OrdenAlpacaRepositoryPort {
         if (!ordenes.containsKey(id)) {
             throw new IllegalStateException("La orden " + id + " no existe localmente");
         }
+        EstadoExterno previo = estadosExternos.get(id);
+        if (Integer.valueOf(5).equals(estadosInternos.get(id))) {
+            return new ResultadoGuardado(false, false, false, previo, null, null, null);
+        }
         if (datos.idExterno() != null) {
             for (Map.Entry<String, String> entrada : idsExternos.entrySet()) {
                 if (datos.idExterno().equals(entrada.getValue()) && !id.equals(entrada.getKey())) {
@@ -109,7 +117,6 @@ public class OrdenAlpacaEnMemoriaAdapter implements OrdenAlpacaRepositoryPort {
                 }
             }
         }
-        EstadoExterno previo = estadosExternos.get(id);
         boolean actualiza = previo == null
                 || (!previo.terminal() && datos.estadoExterno().fuerza() > previo.fuerza());
         Instant ahora = datos.ahora() == null ? reloj.instant() : datos.ahora();
@@ -180,6 +187,9 @@ public class OrdenAlpacaEnMemoriaAdapter implements OrdenAlpacaRepositoryPort {
 
     private void marcar(String clientOrderId, int estado, EstadoExterno externo, String motivo,
                         String traceId) {
+        if (Integer.valueOf(5).equals(estadosInternos.get(clientOrderId))) {
+            return;
+        }
         estadosInternos.put(clientOrderId, estado);
         estadosExternos.put(clientOrderId, externo);
         motivos.put(clientOrderId, motivo);

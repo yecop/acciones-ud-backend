@@ -2,6 +2,11 @@ package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.rest;
 
 import co.edu.udistrital.accionesud.ordenes.application.port.in.CrearOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.service.ConsultarOrdenesService;
+import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenResumen;
+import co.edu.udistrital.accionesud.ordenes.application.dto.PaginaOrdenes;
+import co.edu.udistrital.accionesud.ordenes.application.dto.HistorialOrden;
+import co.edu.udistrital.accionesud.ordenes.application.dto.TransaccionOrden;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.rest.dto.CrearOrdenRequest;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.rest.dto.OrdenCreadaResponse;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.rest.dto.SimularOrdenRequest;
@@ -15,6 +20,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +35,7 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
+import java.time.Instant;
 
 /** Endpoints autenticados para simulación sin efectos y creación transaccional de órdenes. */
 @RestController
@@ -37,12 +46,78 @@ public class OrdenesController {
     private final SimularOrdenUseCase simulador;
     private final CrearOrdenUseCase creador;
     private final AccesoComisionistaPort accesoComisionista;
+    private final ConsultarOrdenesService consultas;
 
     public OrdenesController(SimularOrdenUseCase simulador, CrearOrdenUseCase creador,
-                             AccesoComisionistaPort accesoComisionista) {
+                             AccesoComisionistaPort accesoComisionista, ConsultarOrdenesService consultas) {
         this.simulador = simulador;
         this.creador = creador;
         this.accesoComisionista = accesoComisionista;
+        this.consultas = consultas;
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('INVERSIONISTA', 'COMISIONISTA')")
+    @Operation(summary = "Consulta las órdenes propias o de un cliente autorizado")
+    public PaginaOrdenes<OrdenResumen> listar(Authentication auth,
+            @RequestParam(required = false) UUID inversionistaId,
+            @RequestParam(required = false) String estado, @RequestParam(required = false) String ticker,
+            @RequestParam(required = false) Instant desde, @RequestParam(required = false) Instant hasta,
+            @RequestParam(defaultValue = "0") int pagina, @RequestParam(defaultValue = "20") int tamano) {
+        UUID inversionista = inversionistaAutorizado(auth, inversionistaId);
+        return consultas.listar(inversionista, estado, ticker, desde, hasta, pagina, tamano);
+    }
+
+    @GetMapping("/{ordenId}")
+    @PreAuthorize("hasAnyRole('INVERSIONISTA', 'COMISIONISTA')")
+    @Operation(summary = "Consulta el detalle de una orden autorizada")
+    public OrdenResumen buscar(Authentication auth, @PathVariable UUID ordenId,
+                               @RequestParam(required = false) UUID inversionistaId) {
+        return consultas.buscar(inversionistaAutorizado(auth, inversionistaId), ordenId);
+    }
+
+    @GetMapping("/{ordenId}/historial")
+    @PreAuthorize("hasAnyRole('INVERSIONISTA', 'COMISIONISTA')")
+    @Operation(summary = "Consulta el historial de estados de una orden")
+    public PaginaOrdenes<HistorialOrden> historial(Authentication auth, @PathVariable UUID ordenId,
+            @RequestParam(required = false) UUID inversionistaId,
+            @RequestParam(defaultValue = "0") int pagina, @RequestParam(defaultValue = "20") int tamano) {
+        return consultas.historial(inversionistaAutorizado(auth, inversionistaId), ordenId, pagina, tamano);
+    }
+
+    @GetMapping("/{ordenId}/transacciones")
+    @PreAuthorize("hasAnyRole('INVERSIONISTA', 'COMISIONISTA')")
+    @Operation(summary = "Consulta ejecuciones asociadas a una orden")
+    public PaginaOrdenes<TransaccionOrden> transacciones(Authentication auth, @PathVariable UUID ordenId,
+            @RequestParam(required = false) UUID inversionistaId,
+            @RequestParam(defaultValue = "0") int pagina, @RequestParam(defaultValue = "20") int tamano) {
+        return consultas.transacciones(inversionistaAutorizado(auth, inversionistaId), ordenId, pagina, tamano);
+    }
+
+    @PostMapping({"/{ordenId}/cancelacion", "/{ordenId}/cancelar"})
+    @PreAuthorize("hasAnyRole('INVERSIONISTA', 'COMISIONISTA')")
+    @Operation(summary = "Cancela una orden pendiente no enviada al broker")
+    @ApiResponse(responseCode = "204", description = "Orden cancelada y reservas liberadas")
+    @ApiResponse(responseCode = "409", description = "La transición de estado no permite cancelar")
+    public ResponseEntity<Void> cancelar(Authentication auth, @PathVariable UUID ordenId,
+            @RequestParam(required = false) UUID inversionistaId) {
+        UUID actorId = idAutenticado(auth);
+        UUID inversionista = inversionistaAutorizado(auth, inversionistaId);
+        consultas.cancelar(inversionista, ordenId, actorId);
+        return ResponseEntity.noContent().build();
+    }
+
+    private UUID inversionistaAutorizado(Authentication auth, UUID solicitado) {
+        UUID actor = idAutenticado(auth);
+        boolean comisionista = auth.getAuthorities().stream().anyMatch(a -> "ROLE_COMISIONISTA".equals(a.getAuthority()));
+        if (comisionista) {
+            if (solicitado == null) throw new ValidacionException("inversionistaId", "es obligatorio para un comisionista");
+            accesoComisionista.exigirAcceso(actor, solicitado);
+            return solicitado;
+        }
+        if (solicitado != null && !actor.equals(solicitado))
+            throw new AccesoDenegadoException("El inversionista solo puede consultar sus propias órdenes");
+        return actor;
     }
 
     @PostMapping

@@ -8,6 +8,7 @@ import co.edu.udistrital.accionesud.ordenes.application.port.in.LiquidarComision
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.CrearOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesRepositorioPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ComisionLiquidacionRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.EjecucionInternacionalRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
@@ -18,6 +19,7 @@ import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInt
 import co.edu.udistrital.accionesud.ordenes.application.service.LiquidarComisionService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
 import co.edu.udistrital.accionesud.ordenes.application.service.CrearOrdenService;
+import co.edu.udistrital.accionesud.ordenes.application.service.ConsultarOrdenesService;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
@@ -92,9 +94,16 @@ public class OrdenesBeansConfig {
     }
 
     @Bean
-    public OrdenesPort ordenesPort(ObjectProvider<JdbcTemplate> plantillas) {
+    public OrdenesRepositorioPort ordenesPort(ObjectProvider<JdbcTemplate> plantillas) {
         JdbcTemplate jdbc = plantillas.getIfUnique();
         return jdbc == null ? new OrdenesEnMemoriaAdapter() : new OrdenesJdbcAdapter(jdbc);
+    }
+
+    @Bean
+    public ConsultarOrdenesService consultarOrdenesService(OrdenesRepositorioPort ordenes,
+                                                           TransaccionPort transaccion,
+                                                           TrazabilidadPort trazabilidad) {
+        return new ConsultarOrdenesService(ordenes, transaccion, trazabilidad);
     }
 
     @Bean

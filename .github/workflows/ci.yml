@@ -70,6 +70,7 @@ jobs:
               "ComisionLiquidacionPostgresIntegrationTest",
               "ReportesPostgresIntegrationTest",
               "EjecucionInternacionalPostgresIntegrationTest",
+              "OrdenesJdbcAdapterIntegrationTest",
           }
           ejecutadas = set()
           for ruta in glob.glob("target/surefire-reports/TEST-*.xml"):
