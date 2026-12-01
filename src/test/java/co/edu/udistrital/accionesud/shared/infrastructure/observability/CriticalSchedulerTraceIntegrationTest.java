@@ -1,6 +1,7 @@
 package co.edu.udistrital.accionesud.shared.infrastructure.observability;
 
 import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import co.edu.udistrital.accionesud.auth.application.port.in.ReintentarAltasPendientesUseCase;
@@ -29,6 +30,8 @@ class CriticalSchedulerTraceIntegrationTest {
     void ejecucionesExitosasDeLosSeisJobsTienenTrazaYRestauranMdc() {
         List<String> traces = new ArrayList<>();
         Logger eventLogger = (Logger) LoggerFactory.getLogger("observability.events");
+        Level previousLevel = eventLogger.getLevel();
+        eventLogger.setLevel(Level.INFO);
         ListAppender<ILoggingEvent> appender = new SnapshotListAppender();
         appender.start();
         eventLogger.addAppender(appender);
@@ -61,6 +64,7 @@ class CriticalSchedulerTraceIntegrationTest {
             MDC.clear();
             eventLogger.detachAppender(appender);
             appender.stop();
+            eventLogger.setLevel(previousLevel);
         }
     }
 

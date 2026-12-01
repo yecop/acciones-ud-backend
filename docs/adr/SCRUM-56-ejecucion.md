@@ -74,3 +74,5 @@ AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify
 ```
 
 Resultado: **BUILD SUCCESS; 693 tests, 0 failures, 0 errors, 122 skipped**. Las pruebas PostgreSQL/Testcontainers se omitieron por falta de Docker local. CI de GitHub debe volver a ejecutarse al subir esta corrección.
+
+El segundo CI confirmó que las aserciones aún dependían del nivel efectivo `INFO` del logger. Se fija temporalmente el nivel en la prueba que verifica eventos exitosos y se restaura al finalizar. La suite completa se repitió después de ese ajuste con el mismo comando: **BUILD SUCCESS; 693 tests, 0 failures, 0 errors, 122 skipped**. La ejecución local no sustituye el CI, que debe repetirse con este último commit.
