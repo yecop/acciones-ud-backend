@@ -63,6 +63,12 @@ public class CotizacionesService implements ConsultarAccionesUseCase, Actualizar
 
     /** Estado de la última consulta de cada fuente (compartido entre hilos lectores). */
     private final Map<String, Boolean> fuenteDisponible = new ConcurrentHashMap<>();
+    /**
+     * Último ciclo en que se pidió cada ticker. Ordena la rotación por intento y no por la fecha
+     * del dato: un cierre EOD siempre trae fecha antigua y, ordenando por ella, el mismo ticker
+     * se volvería a pedir en todos los ciclos.
+     */
+    private final Map<String, Instant> ultimoIntento = new ConcurrentHashMap<>();
 
     public CotizacionesService(AccionCatalogoPort catalogoAcciones,
                                MercadoCatalogoPort catalogoMercados,
@@ -118,12 +124,14 @@ public class CotizacionesService implements ConsultarAccionesUseCase, Actualizar
         Map<String, Cotizacion> enCache = cache.obtenerVarias(acciones.stream().map(Accion::ticker).toList());
         Set<CodigoMercado> abiertos = mercadosAbiertos(fuente.mercadosSoportados(), ahora);
 
-        // Candidatos: mercados abiertos, o sin dato aún (precarga). Primero los más antiguos.
+        // Candidatos: mercados abiertos, o sin dato aún (precarga). Primero los que hace más
+        // tiempo no se piden y, a igualdad, los de dato más antiguo.
         Set<String> tickers = new LinkedHashSet<>();
         acciones.stream()
                 .filter(a -> abiertos.contains(a.mercado()) || !enCache.containsKey(a.ticker()))
                 .sorted(Comparator
-                        .comparing((Accion a) -> actualizadoEn(enCache.get(a.ticker())))
+                        .comparing((Accion a) -> ultimoIntento.getOrDefault(a.ticker(), Instant.MIN))
+                        .thenComparing((Accion a) -> actualizadoEn(enCache.get(a.ticker())))
                         .thenComparing(Accion::ticker))
                 .limit(Math.max(1, fuente.maxTickersPorConsulta()))
                 .map(Accion::ticker)
@@ -131,6 +139,7 @@ public class CotizacionesService implements ConsultarAccionesUseCase, Actualizar
         if (tickers.isEmpty()) {
             return ResultadoActualizacion.OMITIDO_MERCADO_CERRADO;
         }
+        tickers.forEach(t -> ultimoIntento.put(t, ahora));
 
         try {
             List<Cotizacion> cotizaciones = fuente.consultarCotizaciones(tickers);

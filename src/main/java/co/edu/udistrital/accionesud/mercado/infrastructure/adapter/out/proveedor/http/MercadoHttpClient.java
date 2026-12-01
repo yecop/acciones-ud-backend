@@ -154,6 +154,24 @@ public class MercadoHttpClient {
         }
     }
 
+    /**
+     * Oculta el valor de los parámetros sensibles (claves de API) en una URL (o en cualquier
+     * texto que la contenga, como el mensaje de una excepción) antes de registrarla en el log. Los proveedores de mercado pasan su credencial en el query
+     * string ({@code access_key}, {@code apikey}, {@code token}...); registrarla en claro
+     * filtraría el secreto a los logs. Cada valor sensible se reemplaza por {@code ***}.
+     *
+     * <p>Es {@code static} y sin estado para poder probarse de forma aislada.</p>
+     */
+    static String redactar(String url) {
+        if (url == null || url.isBlank()) {
+            return url;
+        }
+        // Reemplaza "<param>=<valor>" por "<param>=***" para los parámetros sensibles,
+        // sin importar mayúsculas/minúsculas ni su posición en el query string. El límite de
+        // palabra evita tocar parámetros que solo terminan en "key" (p. ej. "monkey=").
+        return url.replaceAll("(?i)\\b(access_key|api_key|apikey|token|key)=[^&\\s]*", "$1=***");
+    }
+
     private String proveedor(String url) {
         String host;
         try { host = URI.create(url).getHost(); } catch (RuntimeException ex) { return "unknown"; }
@@ -163,6 +181,7 @@ public class MercadoHttpClient {
         if (normalized.contains("alphavantage")) return "alpha_vantage";
         if (normalized.contains("finnhub")) return "finnhub";
         if (normalized.contains("polygon")) return "polygon";
+        if (normalized.contains("marketstack")) return "marketstack";
         return "unknown";
     }
 

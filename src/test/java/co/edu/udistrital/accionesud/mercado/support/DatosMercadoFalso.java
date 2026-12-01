@@ -9,6 +9,7 @@ import co.edu.udistrital.accionesud.mercado.domain.exception.CuotaAgotadaExcepti
 import co.edu.udistrital.accionesud.mercado.domain.port.out.RelojPort;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +31,8 @@ public class DatosMercadoFalso implements DatosMercadoPort {
     private final AtomicInteger llamadas = new AtomicInteger();
     private final AtomicBoolean caido = new AtomicBoolean(false);
     private final List<Set<String>> consultas = new CopyOnWriteArrayList<>();
+    /** Si no es null, las cotizaciones llevan esta fecha (dato de cierre EOD) en vez de la actual. */
+    private volatile Instant fechaDelDato;
 
     public DatosMercadoFalso(String fuente, Set<CodigoMercado> mercados, int maxTickers, RelojPort reloj,
                              LimitadorCuotaPort limitador) {
@@ -80,7 +83,8 @@ public class DatosMercadoFalso implements DatosMercadoPort {
         BigDecimal base = new BigDecimal("100.00").add(BigDecimal.valueOf(numero));
         return tickers.stream()
                 .map(t -> Cotizacion.de(t, base, base.subtract(new BigDecimal("0.05")),
-                        base.add(new BigDecimal("0.05")), 1_000L * numero, reloj.ahora(), fuente))
+                        base.add(new BigDecimal("0.05")), 1_000L * numero,
+                        fechaDelDato != null ? fechaDelDato : reloj.ahora(), fuente))
                 .toList();
     }
 
@@ -94,6 +98,11 @@ public class DatosMercadoFalso implements DatosMercadoPort {
 
     public Set<String> ultimosTickers() {
         return consultas.isEmpty() ? Set.of() : consultas.get(consultas.size() - 1);
+    }
+
+    /** Simula un proveedor EOD: todas las cotizaciones traen la fecha del último cierre. */
+    public void simularDatosDeCierre(Instant fechaDelCierre) {
+        this.fechaDelDato = fechaDelCierre;
     }
 
     public void simularCaida(boolean caido) {
