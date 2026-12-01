@@ -23,6 +23,16 @@ public interface ProveedorInternacional {
     boolean estaDisponible();
 
     /**
+     * Indica si el proveedor cubre el mercado dado en su plan. Por defecto {@code true}
+     * (los proveedores de la cadena de SCRUM-23 cubren LSE, TSE y ASX). Un proveedor con
+     * cobertura parcial (p. ej. Marketstack, cuyo plan gratuito solo cubre LSE) lo restringe,
+     * para que el orquestador no gaste su cuota en mercados que igualmente fallarían.
+     */
+    default boolean soporta(CodigoMercado codigo) {
+        return true;
+    }
+
+    /**
      * Consulta el estado del mercado dado.
      *
      * @return el estado reportado, o vacío si el proveedor no pudo responder.

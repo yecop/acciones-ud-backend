@@ -12,6 +12,10 @@ import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.Optional;
 
@@ -52,6 +56,16 @@ public class MarketstackProveedor implements ProveedorInternacional {
         return config.estaConfigurado();
     }
 
+    /**
+     * El plan gratuito de Marketstack solo cubre la Bolsa de Londres (LSE / MIC XLON). Tokio (TSE)
+     * y Sídney (ASX) no están incluidos, así que el proveedor no los soporta y el orquestador pasa
+     * directo al respaldo sin consumir la cuota mensual de Marketstack en consultas que fallarían.
+     */
+    @Override
+    public boolean soporta(CodigoMercado codigo) {
+        return codigo == CodigoMercado.LSE;
+    }
+
     /** Marketstack no reporta estado de mercado; el estado se calcula por horario. */
     @Override
     public Optional<EstadoReportado> consultar(CodigoMercado codigo) {
@@ -78,8 +92,47 @@ public class MarketstackProveedor implements ProveedorInternacional {
                         return Optional.empty();
                     }
                     long volumen = dato.path("volume").asLong(0);
-                    return Optional.of(Cotizacion.de(ticker, precio, null, null, volumen, recibidoEn, nombre()));
+                    // El dato es un cierre EOD: se marca con su fecha REAL ('date'), no con la hora de
+                    // consulta, para que la política de antigüedad no lo presente como vigente (y no se
+                    // use un cierre antiguo en la simulación de órdenes). Si falta, se descarta el dato.
+                    Instant actualizadoEn = fechaDelDato(dato.path("date"));
+                    if (actualizadoEn == null) {
+                        return Optional.empty();
+                    }
+                    return Optional.of(Cotizacion.de(ticker, precio, null, null, volumen, actualizadoEn, nombre()));
                 });
+    }
+
+    /**
+     * Formato de fecha de Marketstack: ISO con offset "básico" sin dos puntos, p. ej.
+     * "2026-03-27T00:00:00+0000". El {@code DateTimeFormatter.ISO_OFFSET_DATE_TIME} estándar exige
+     * "+00:00", por eso se construye uno que acepte el offset en formato "+HHmm".
+     */
+    private static final DateTimeFormatter FORMATO_MARKETSTACK = new DateTimeFormatterBuilder()
+            .appendPattern("yyyy-MM-dd'T'HH:mm:ss")
+            .appendOffset("+HHMM", "Z")
+            .toFormatter();
+
+    /**
+     * Interpreta el campo {@code date} de Marketstack como el instante real del cierre. Acepta
+     * tanto el formato de Marketstack ("+0000") como el ISO estándar ("+00:00"/"Z"). Devuelve
+     * {@code null} si está ausente o no es parseable, para que la cotización se descarte en lugar
+     * de marcarse con una fecha incorrecta.
+     */
+    private static Instant fechaDelDato(JsonNode nodo) {
+        if (nodo == null || nodo.isMissingNode() || nodo.isNull()) {
+            return null;
+        }
+        String texto = nodo.asText().trim();
+        try {
+            return OffsetDateTime.parse(texto, FORMATO_MARKETSTACK).toInstant();
+        } catch (DateTimeParseException e) {
+            try {
+                return OffsetDateTime.parse(texto).toInstant();
+            } catch (DateTimeParseException e2) {
+                return null;
+            }
+        }
     }
 
     private static BigDecimal decimal(JsonNode nodo) {

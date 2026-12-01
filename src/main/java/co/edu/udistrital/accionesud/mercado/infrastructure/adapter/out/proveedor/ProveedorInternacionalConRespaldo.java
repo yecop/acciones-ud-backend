@@ -56,7 +56,7 @@ public class ProveedorInternacionalConRespaldo implements ProveedorDatosMercadoP
     @Override
     public Optional<EstadoReportado> consultarEstadoReportado(CodigoMercado codigo) {
         for (ProveedorInternacional proveedor : cadena) {
-            if (!proveedor.estaDisponible()) {
+            if (!proveedor.estaDisponible() || !proveedor.soporta(codigo)) {
                 continue;
             }
             Optional<EstadoReportado> estado = proveedor.consultar(codigo);

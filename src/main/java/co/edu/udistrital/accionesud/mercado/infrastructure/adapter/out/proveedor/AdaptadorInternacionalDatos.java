@@ -92,6 +92,10 @@ public class AdaptadorInternacionalDatos implements DatosMercadoPort {
                 if (!proveedor.estaDisponible()) {
                     continue;
                 }
+                // Salta al respaldo sin consumir cuota si el proveedor no cubre esa bolsa en su plan.
+                if (!proveedor.soporta(accion.get().mercado())) {
+                    continue;
+                }
                 LimitadorCuotaPort limitador = limitadores.get(proveedor.nombre());
                 if (limitador != null && !limitador.intentarConsumir()) {
                     algunaCuotaAgotada = true;
