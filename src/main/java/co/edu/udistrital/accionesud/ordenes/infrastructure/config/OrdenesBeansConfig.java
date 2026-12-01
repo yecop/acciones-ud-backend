@@ -5,6 +5,7 @@ import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarAccione
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarEstadoMercadoUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.LiquidarComisionUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.EvaluarOrdenesCondicionalesUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.CrearOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
@@ -17,11 +18,13 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacio
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ProveedorEjecucionesSimuladasPort;
 import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInternacionalService;
 import co.edu.udistrital.accionesud.ordenes.application.service.LiquidarComisionService;
+import co.edu.udistrital.accionesud.ordenes.application.service.EvaluarOrdenesCondicionalesService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
 import co.edu.udistrital.accionesud.ordenes.application.service.CrearOrdenService;
 import co.edu.udistrital.accionesud.ordenes.application.service.ConsultarOrdenesService;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesEnMemoriaAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.scheduler.EvaluarOrdenesCondicionalesScheduler;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
@@ -110,6 +113,22 @@ public class OrdenesBeansConfig {
     public CrearOrdenUseCase crearOrdenUseCase(SimularOrdenUseCase simulador, OrdenesPort ordenes,
                                                TransaccionPort transaccion, TrazabilidadPort trazabilidad) {
         return new CrearOrdenService(simulador, ordenes, transaccion, trazabilidad);
+    }
+
+    @Bean
+    public EvaluarOrdenesCondicionalesUseCase evaluarOrdenesCondicionalesUseCase(
+            OrdenesPort ordenes, PrecioSimulacionPort precios, TransaccionPort transaccion,
+            TrazabilidadPort trazabilidad, ObjectProvider<Clock> reloj) {
+        return new EvaluarOrdenesCondicionalesService(ordenes, precios, transaccion, trazabilidad,
+                reloj.getIfAvailable(Clock::systemUTC));
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "accionesud.ordenes.condicionales", name = "habilitado",
+            havingValue = "true", matchIfMissing = true)
+    public EvaluarOrdenesCondicionalesScheduler evaluarOrdenesCondicionalesScheduler(
+            EvaluarOrdenesCondicionalesUseCase evaluador) {
+        return new EvaluarOrdenesCondicionalesScheduler(evaluador);
     }
 
     // ------------------------------------------------------------------ SCRUM-45

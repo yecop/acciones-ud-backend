@@ -13,6 +13,7 @@ import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
 import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.domain.service.ValidadorPrecioOrden;
+import co.edu.udistrital.accionesud.ordenes.domain.service.ReglasOrdenCondicional;
 import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 
 import java.math.BigDecimal;
@@ -48,7 +49,14 @@ public class SimularOrdenService implements SimularOrdenUseCase {
         Objects.requireNonNull(inversionistaId, "El inversionista es obligatorio");
         validar(ticker, lado, tipo, cantidad, precioLimite, precioStop);
         String normalizado = ticker.trim().toUpperCase(Locale.ROOT);
-        PrecioSimulacion precio = precios.obtener(normalizado, tipo == TipoOrden.MARKET);
+        boolean cotizacionObligatoria = tipo == TipoOrden.MARKET
+                || tipo == TipoOrden.STOP_LOSS || tipo == TipoOrden.TAKE_PROFIT;
+        PrecioSimulacion precio = precios.obtener(normalizado, cotizacionObligatoria);
+        if ((tipo == TipoOrden.STOP_LOSS || tipo == TipoOrden.TAKE_PROFIT)
+                && (precio.desactualizada() || precio.precio() == null)) {
+            throw new ValidacionException("precioStop", "requiere una cotización vigente");
+        }
+        ReglasOrdenCondicional.validarNivel(tipo, lado, precio.precio(), precioStop);
         BigDecimal precioOrden = switch (tipo) {
             case MARKET -> {
                 yield Objects.requireNonNull(precio.precio(),

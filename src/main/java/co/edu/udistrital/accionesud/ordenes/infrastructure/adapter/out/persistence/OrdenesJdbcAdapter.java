@@ -12,6 +12,7 @@ import co.edu.udistrital.accionesud.ordenes.application.dto.PaginaOrdenes;
 import co.edu.udistrital.accionesud.ordenes.application.dto.TransaccionOrden;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoEncontradaException;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.TransicionOrdenNoPermitidaException;
+import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCondicionalPendiente;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.AccionesInsuficientesException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
 import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
@@ -31,6 +32,38 @@ public class OrdenesJdbcAdapter implements OrdenesRepositorioPort {
     private final JdbcTemplate jdbc;
 
     public OrdenesJdbcAdapter(JdbcTemplate jdbc) { this.jdbc = Objects.requireNonNull(jdbc); }
+
+    @Override
+    public java.util.List<OrdenCondicionalPendiente> buscarPendientesCondicionales() {
+        return jdbc.query("""
+                SELECT o.id, a.ticker, o.lado, t.nombre AS tipo, o.precio_stop
+                FROM orden o
+                JOIN accion a ON a.id = o.accion_id
+                JOIN tipo_orden t ON t.id = o.tipo_orden_id
+                WHERE o.estado_orden_id = 1 AND o.tipo_orden_id IN (3, 4) AND o.precio_stop IS NOT NULL
+                ORDER BY o.creada_en, o.id
+                """, (rs, fila) -> new OrdenCondicionalPendiente(
+                rs.getObject("id", UUID.class), rs.getString("ticker"),
+                LadoOrden.valueOf(rs.getString("lado")), TipoOrden.valueOf(rs.getString("tipo")),
+                rs.getBigDecimal("precio_stop")));
+    }
+
+    @Override
+    public boolean activarSiPendiente(UUID ordenId, BigDecimal precioObservado, Instant observadoEn,
+                                      String traceId, String motivo) {
+        int filas = jdbc.update("""
+                UPDATE orden SET estado_orden_id = 12, precio_referencia = ?
+                WHERE id = ? AND estado_orden_id = 1 AND tipo_orden_id IN (3, 4)
+                """, precioObservado, ordenId);
+        if (filas == 0) return false;
+        jdbc.update("""
+                INSERT INTO orden_historial_estado(orden_id, estado_orden_id, cambiado_por_id, motivo,
+                    fecha, precio_referencia, precio_observado_en, trace_id)
+                VALUES (?, 12, NULL, ?, ?, ?, ?, ?)
+                """, ordenId, motivo, Timestamp.from(observadoEn), precioObservado,
+                Timestamp.from(observadoEn), traceId);
+        return true;
+    }
 
     @Override
     public Optional<OrdenCreada> buscarPorClave(UUID inversionistaId, String claveIdempotencia, String hashSolicitud) {

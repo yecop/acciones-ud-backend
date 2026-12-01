@@ -77,12 +77,16 @@ class CrearOrdenServiceTest {
     }
 
     @Test
-    void rechazaTipoQueTodaviaNoSePuedeCrear() {
-        assertThatThrownBy(() -> servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
-                TipoOrden.STOP_LOSS, 1, null, new BigDecimal("90"), "clave-1", false, false))
-                .isInstanceOf(ValidacionException.class);
-        verify(ordenes, never()).crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(),
-                any(), any(), any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any());
+    void permiteCrearOrdenStopLossTrasSimulacion() {
+        OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
+        when(ordenes.crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(), any(), any(),
+                any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any())).thenReturn(creada);
+        var resultado = servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
+                TipoOrden.STOP_LOSS, 1, null, new BigDecimal("190"), "clave-stop", false, false);
+        assertThat(resultado.id()).isEqualTo(creada.id());
+        verify(ordenes).crear(any(), any(), anyString(), any(),
+                org.mockito.ArgumentMatchers.eq(TipoOrden.STOP_LOSS), anyInt(), any(), any(), any(), any(),
+                any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any());
     }
 
     @Test
