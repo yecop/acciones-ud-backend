@@ -262,8 +262,16 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
         var executor = Executors.newSingleThreadExecutor();
 
         try {
+            assertTrue(alpacaRepo.pendientesDeSincronizacion().stream()
+                            .anyMatch(orden -> creada.id().toString().equals(orden.clientOrderId())),
+                    "la orden creada debe estar en la cola de reconciliación antes de iniciar el worker");
             Future<?> reconciliacion = executor.submit(reconciliador::reconciliar);
-            assertTrue(consultaIniciada.await(5, TimeUnit.SECONDS), "el reconciliador debe capturar la orden pendiente");
+            boolean consultaRecibida = consultaIniciada.await(5, TimeUnit.SECONDS);
+            if (!consultaRecibida && reconciliacion.isDone()) {
+                // No ocultar la causa original si el worker terminó antes de alcanzar el broker simulado.
+                reconciliacion.get(10, TimeUnit.SECONDS);
+            }
+            assertTrue(consultaRecibida, "el reconciliador debe capturar la orden pendiente");
 
             transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(), usuarioId,
                     "trace-cancelacion-antes-de-respuesta"));
