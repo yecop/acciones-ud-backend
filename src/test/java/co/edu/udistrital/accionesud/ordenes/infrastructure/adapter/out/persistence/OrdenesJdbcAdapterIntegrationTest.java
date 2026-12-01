@@ -12,6 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,6 +24,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -119,6 +121,57 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
                 "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
         assertEquals(0, new BigDecimal("0.00").compareTo(jdbc.queryForObject(
                 "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, java.time.Clock.systemUTC());
+        assertEquals(0, alpaca.registrarIntento(creada.id().toString(), Instant.parse("2026-11-30T15:02:00Z")));
+        assertEquals(0, jdbc.queryForObject("SELECT intentos_envio FROM orden WHERE id=?", Integer.class, creada.id()));
+        assertNull(jdbc.queryForObject("SELECT primer_intento_en FROM orden WHERE id=?",
+                java.sql.Timestamp.class, creada.id()));
+    }
+
+    @Test
+    void siLaCancelacionConfirmaMientrasElRegistroEsperaNoSeRegistraElIntento() throws Exception {
+        var creada = ejecutar(compra("cancelar-concurrente", "huella-cancelar-concurrente",
+                new BigDecimal("100.00")));
+        jdbc.update("UPDATE orden SET client_order_id=? WHERE id=?", creada.id().toString(), creada.id());
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, java.time.Clock.systemUTC());
+        var cancelacionAplicada = new CountDownLatch(1);
+        var permitirCommit = new CountDownLatch(1);
+        var intentoIniciado = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<?> cancelacion = executor.submit(() -> transaccion.executeWithoutResult(status -> {
+                adapter.cancelar(usuarioId, creada.id(), usuarioId, "trace-cancelacion-concurrente");
+                cancelacionAplicada.countDown();
+                try {
+                    if (!permitirCommit.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("No se liberó la cancelación para confirmar");
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Se interrumpió la cancelación", ex);
+                }
+            }));
+            assertTrue(cancelacionAplicada.await(5, TimeUnit.SECONDS));
+
+            Future<Integer> intento = executor.submit(() -> {
+                intentoIniciado.countDown();
+                return alpaca.registrarIntento(creada.id().toString(), Instant.parse("2026-11-30T15:03:00Z"));
+            });
+            assertTrue(intentoIniciado.await(5, TimeUnit.SECONDS));
+            assertTrue(!intento.isDone(), "el UPDATE del intento debe esperar el bloqueo de cancelar()");
+
+            permitirCommit.countDown();
+            cancelacion.get(10, TimeUnit.SECONDS);
+            assertEquals(0, intento.get(10, TimeUnit.SECONDS));
+            assertEquals("CANCELADA", jdbc.queryForObject("SELECT e.nombre FROM orden o JOIN estado_orden e "
+                    + "ON e.id=o.estado_orden_id WHERE o.id=?", String.class, creada.id()));
+            assertEquals(0, jdbc.queryForObject("SELECT intentos_envio FROM orden WHERE id=?",
+                    Integer.class, creada.id()));
+        } finally {
+            permitirCommit.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test

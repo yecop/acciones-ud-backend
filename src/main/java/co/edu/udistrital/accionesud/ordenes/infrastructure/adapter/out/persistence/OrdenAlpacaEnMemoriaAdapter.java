@@ -92,6 +92,10 @@ public class OrdenAlpacaEnMemoriaAdapter implements OrdenAlpacaRepositoryPort {
 
     @Override
     public int registrarIntento(String clientOrderId, Instant ahora) {
+        Integer estado = estadosInternos.get(clientOrderId);
+        if (!ordenes.containsKey(clientOrderId) || estado == null || (estado != 1 && estado != 8)) {
+            return 0;
+        }
         primerosIntentos.putIfAbsent(clientOrderId, ahora);
         return intentos.merge(clientOrderId, 1, Integer::sum);
     }

@@ -120,7 +120,8 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                 UPDATE orden SET intentos_envio = intentos_envio + 1,
                                  ultimo_intento_en = ?,
                                  primer_intento_en = COALESCE(primer_intento_en, ?)
-                WHERE client_order_id = ? RETURNING intentos_envio
+                WHERE client_order_id = ? AND estado_orden_id IN (1, 8)
+                RETURNING intentos_envio
                 """, (ResultSetExtractor<List<Integer>>) rs -> {
             List<Integer> out = new ArrayList<>();
             while (rs.next()) {
@@ -128,7 +129,9 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
             }
             return out;
         }, Timestamp.from(ahora), Timestamp.from(ahora), clientOrderId);
-        return valores.isEmpty() ? 1 : valores.get(0);
+        // El UPDATE compite por el bloqueo de la misma fila que cancelar(). Si la cancelación
+        // confirmó primero, el estado ya no es PENDIENTE/EN_REVISION y no hay permiso para POST.
+        return valores.isEmpty() ? 0 : valores.get(0);
     }
 
     @Override

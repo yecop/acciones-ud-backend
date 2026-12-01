@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepo
 import co.edu.udistrital.accionesud.ordenes.application.port.out.SingleFlightPort;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.BrokerOrdenesIncertidumbreException;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenAlpacaRechazadaException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoPendienteParaEnvioException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.EstadoExterno;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.alpaca.RedactorSecretos.ErrorAlpaca;
 import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
@@ -137,8 +138,8 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
                         "Resultado incierto del envío: la orden queda en revisión");
             }
         }
-        conocidas.put(clientOrderId, Boolean.TRUE);
         int intento = registrarIntento(clientOrderId);
+        conocidas.put(clientOrderId, Boolean.TRUE);
         String cuerpo = cuerpo(solicitud);
         Duration pausa = ESPERA_INICIAL;
 
@@ -196,8 +197,11 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
         Instant ahora = reloj.instant();
         // [C8-MAYOR] La primera marca viene de BD: un reinicio no reinicia la ventana de observación.
         Instant primero = ordenes.primerIntentoEn(clientOrderId).orElse(ahora);
-        primerosIntentos.putIfAbsent(clientOrderId, primero);
         int intento = ordenes.registrarIntento(clientOrderId, ahora);
+        if (intento <= 0) {
+            throw new OrdenNoPendienteParaEnvioException();
+        }
+        primerosIntentos.putIfAbsent(clientOrderId, primero);
         if (intento > config.getMaximoIntentos()) {
             auditar("INTENTO_ENVIO", ResultadoAuditoria.FALLIDO, clientOrderId,
                     Map.of("decision", "parar", "clientOrderId", clientOrderId,
