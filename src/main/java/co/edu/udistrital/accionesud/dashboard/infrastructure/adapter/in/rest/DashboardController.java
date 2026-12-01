@@ -4,7 +4,10 @@ import co.edu.udistrital.accionesud.cuenta.application.dto.PosicionValorada;
 import co.edu.udistrital.accionesud.cuenta.application.dto.ResumenPortafolio;
 import co.edu.udistrital.accionesud.cuenta.application.port.in.ConsultarPortafolioUseCase;
 import co.edu.udistrital.accionesud.dashboard.infrastructure.adapter.in.rest.dto.DashboardResponse;
+import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarAccionesUseCase;
+import co.edu.udistrital.accionesud.mercado.domain.model.Accion;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,9 +31,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public class DashboardController {
 
     private final ConsultarPortafolioUseCase portafolios;
+    private final ConsultarAccionesUseCase acciones;
 
-    public DashboardController(ConsultarPortafolioUseCase portafolios) {
+    public DashboardController(ConsultarPortafolioUseCase portafolios, ConsultarAccionesUseCase acciones) {
         this.portafolios = portafolios;
+        this.acciones = acciones;
     }
 
     /**
@@ -45,7 +50,16 @@ public class DashboardController {
         String usuarioId = usuarioId(autenticacion).toString();
         ResumenPortafolio resumen = portafolios.consultarResumen(usuarioId);
         List<PosicionValorada> posiciones = portafolios.consultarPosiciones(usuarioId);
-        return DashboardResponse.desde(resumen, posiciones);
+        return DashboardResponse.desde(resumen, posiciones, this::catalogo);
+    }
+
+    /** Nombre de la empresa y código de mercado del catálogo; si el ticker no está, queda sin datos. */
+    private Optional<Accion> catalogo(String ticker) {
+        try {
+            return Optional.of(acciones.obtener(ticker).accion());
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     private static UUID usuarioId(Authentication autenticacion) {

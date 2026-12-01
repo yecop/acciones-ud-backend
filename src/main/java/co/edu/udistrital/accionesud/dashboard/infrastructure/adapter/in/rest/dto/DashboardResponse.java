@@ -3,8 +3,11 @@ package co.edu.udistrital.accionesud.dashboard.infrastructure.adapter.in.rest.dt
 import co.edu.udistrital.accionesud.cuenta.application.dto.PosicionValorada;
 import co.edu.udistrital.accionesud.cuenta.application.dto.ResumenPortafolio;
 import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.in.rest.util.MoneyFormatter;
+import co.edu.udistrital.accionesud.mercado.domain.model.Accion;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Respuesta JSON del endpoint GET /api/v1/dashboard (contrato del frontend, §4.5).
@@ -77,22 +80,32 @@ public class DashboardResponse {
     /**
      * Arma la respuesta con el resumen del portafolio y sus posiciones como acciones de interés.
      *
-     * @param resumen    resumen del portafolio (valor total, P&amp;L, número de posiciones).
+     * <p>{@code nombre} y {@code mercado} salen del catálogo de acciones. {@code variacionPorcentaje}
+     * y {@code gananciaPerdidaDia} son diarias y necesitan el cierre del día anterior, que la caché
+     * de cotizaciones todavía no guarda; por eso van vacías (se omiten en el JSON) en lugar de
+     * mostrar la ganancia total desde la compra con un nombre que dice otra cosa.</p>
+     *
+     * @param resumen    resumen del portafolio (valor total y número de posiciones).
      * @param posiciones posiciones valoradas del inversionista (para las acciones de interés).
+     * @param catalogo   datos de la acción en el catálogo, si el ticker existe.
      */
-    public static DashboardResponse desde(ResumenPortafolio resumen, List<PosicionValorada> posiciones) {
+    public static DashboardResponse desde(ResumenPortafolio resumen, List<PosicionValorada> posiciones,
+                                          Function<String, Optional<Accion>> catalogo) {
         List<AccionInteres> acciones = posiciones.stream()
-                .map(p -> new AccionInteres(
-                        p.getActivo(),
-                        p.getActivo(),
-                        null,
-                        MoneyFormatter.format(p.getPrecioActual()),
-                        MoneyFormatter.format(p.getPorcentajeGananciaPerdida())))
+                .map(p -> {
+                    Optional<Accion> accion = catalogo.apply(p.getActivo());
+                    return new AccionInteres(
+                            p.getActivo(),
+                            accion.map(Accion::nombre).orElse(p.getActivo()),
+                            accion.map(a -> a.mercado().name()).orElse(null),
+                            MoneyFormatter.format(p.getPrecioActual()),
+                            null);
+                })
                 .toList();
         PortafolioResumen portafolio = new PortafolioResumen(
                 MoneyFormatter.format(resumen.getValorTotal()),
                 resumen.getNumeroPosiciones(),
-                MoneyFormatter.format(resumen.getGananciaPerdidaTotal()));
+                null);
         return new DashboardResponse(acciones, portafolio, List.of());
     }
 
