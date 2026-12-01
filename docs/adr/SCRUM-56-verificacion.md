@@ -1,11 +1,8 @@
 # SCRUM-56 — verificación independiente
 
 Fecha: 2026-12-01  
-Commit revisado: `fb9b3a588e7f3788547655488bcc3f4335582ef1` (worktree de la rama
-`feature/SCRUM-56-logs-centralizados-alertas`).  
-Ejecución reportada: `AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify`;
-**BUILD SUCCESS, 693 tests, 0 failures, 0 errors, 122 skipped**. Las pruebas omitidas son de
-PostgreSQL/Testcontainers porque Docker no estaba disponible.
+Verificación inicial anterior al pull de main y a los cambios solicitados en revisión. La verificación
+vigente se registra en la última sección de este documento.
 
 ## Checklist por criterio
 
@@ -13,26 +10,28 @@ PostgreSQL/Testcontainers porque Docker no estaba disponible.
 |---|---|---|
 | C1 — Correlación HTTP | **PASS** | `TraceIdStructuredLogIntegrationTest` comprueba header válido/generado, mismo UUID en respuesta y evento JSON, excepción y limpieza/restauración de MDC. Incluido en la ejecución completa exitosa. |
 | C2 — Trazas de trabajos y eventos síncronos | **PASS** | `CriticalSchedulerTraceIntegrationTest` cubre seis métodos programados, caminos de éxito/fallo, UUID, evento `process.execution.failed` y restauración MDC; incluido en la ejecución completa. |
-| C3 — Fallos de proveedores y alarma externa | **BLOCKED** | Las pruebas locales de eventos por adaptador/WireMock/SMTP falso se ejecutaron en la suite completa; demuestran emisión y redacción en los escenarios concretos de la matriz. No hay evidencia de ingestión por collector, regla, receptor ni latencia/SLA; además, varios modos/fronteras de fallo enumerados por C3 no están cubiertos exhaustivamente. Requiere `CollectorAcceptance-<environment>` y cobertura adicional de los modos no probados para completar el criterio. |
-| C4 — Agotamiento de cuota y alarma externa | **BLOCKED** | `CuotaExhaustionEventIntegrationTest` pasó para los cuatro limitadores locales y comprueba rechazo/evento estructurado. No se probó que un collector genere y entregue la notificación. Requiere `CollectorAcceptance-<environment>`. |
+| C3 — Evento local de fallo de proveedor | **PASS con alcance delimitado** | Pruebas locales demuestran emisión/redacción para los escenarios concretos de la matriz; no se infiere cobertura de modos no probados. Ingestión y entrega externa se difieren fuera de SCRUM-56 por decisión explícita del usuario. |
+| C4 — Agotamiento de cuota | **PASS en prueba dirigida; CI final pendiente** | `CuotaExhaustionEventIntegrationTest` verifica los cuatro proveedores, eventos estructurados y logs ERROR limitados durante rechazos múltiples dentro de 10 s, y una nueva emisión al cumplirlo; todas las llamadas se mantienen rechazadas. La entrega externa se difiere fuera de SCRUM-56. La ejecución dirigida final pasó; falta el CI completo del último commit. |
 | C5 — Redacción de secretos | **PASS** | `SecretRedactionIntegrationTest` ejercita canarios y comprueba los eventos del appender y la respuesta HTTP, incluyendo ausencia de throwable en eventos de proveedor. Incluido en `clean verify`. El alcance de PASS corresponde a los canales y fixtures enumerados en la matriz. |
-| C6 — JSON por ambiente, destino y retención | **BLOCKED** | `ObservabilityProfileConfigurationTest` serializa y parsea logs JSON para `dev`, `staging`, `prod` y `test`, y verifica configuración de consola/environment. El destino central, filtros/notificaciones y purga/retención son externos y no hay collector ni evidencia de aceptación por ambiente. |
+| C6 — JSON por ambiente | **PASS** | `ObservabilityProfileConfigurationTest` serializa y parsea logs JSON para `dev`, `staging`, `prod` y `test`, y verifica configuración de consola/environment. Destino, notificaciones y retención se difieren fuera de SCRUM-56 por decisión explícita del usuario. |
 
 ## Pruebas y ejecución
 
-La suite completa real reportada ejecutó con éxito las suites de observabilidad, WireMock, SMTP
-falso y encoder Logstash. El total de 122 omitidos corresponde a pruebas PostgreSQL/Testcontainers
-sin Docker; no sustituye las verificaciones de collector, que son externas por decisión del usuario.
-La matriz `SCRUM-56-tests.md` identifica las pruebas locales y el artefacto externo requerido.
+La ejecución inicial incluyó suites de observabilidad, WireMock, SMTP falso y encoder Logstash. La
+matriz `SCRUM-56-tests.md` identifica las pruebas locales y el artefacto operacional diferido.
 
 ## Riesgos residuales y acciones de cierre
 
-- C3/C4/C6 solo pueden completarse con configuración real del collector por ambiente y evidencia de
-  ingestión, regla/entrega de alertas, destino y retención/purga, usando el SLA y plazo aprobados.
+- Ingestión, regla/entrega de alertas, destinos y retención/purga requieren configuración real del
+  collector por ambiente y `CollectorAcceptance`; se difieren a la tarea operacional posterior.
 - La matriz limita explícitamente lo demostrado por pruebas de proveedores: no inferir cobertura de
   timeout, interrupción, conexión o respuesta malformada a partir de pruebas 503 de un adaptador.
-- 122 pruebas de PostgreSQL quedaron omitidas localmente por Docker ausente; revisar CI con Docker
+- Las pruebas PostgreSQL/Testcontainers quedan omitidas localmente por Docker ausente; revisar CI con Docker
   cuando se necesite aceptación de esas suites.
 
-No se editó código durante esta verificación. Los estados BLOCKED son aceptación externa incompleta,
-no fallos de aserción de la ejecución local.
+## Revisión posterior a los cambios solicitados
+
+- **Cuota:** PASS en la prueba dirigida final. El evento estructurado comparte el rate limit de 10 segundos con la alarma legacy. La prueba aplica varios rechazos por intervalo y verifica eventos/logs y su siguiente emisión al alcanzar el límite.
+- **Alcance externo C3/C4/C6:** DIFERIDO EXPLÍCITAMENTE fuera de SCRUM-56, según la decisión de usuario “Solo JSON stdout, collector y retención externos”. Los documentos actualizados no afirman ingestión, notificación del collector, destino ni purga aceptados.
+- **Ejecución real posterior a pull de main:** `AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify` terminó **BUILD SUCCESS; 774 tests, 0 failures, 0 errors, 155 skipped**. Los omitidos son PostgreSQL/Testcontainers por ausencia de Docker local.
+- **Límite de verificación:** falta el CI de GitHub correspondiente al commit con estos cambios; no se debe marcar la rama actual como verificada remotamente hasta que ese check termine verde.

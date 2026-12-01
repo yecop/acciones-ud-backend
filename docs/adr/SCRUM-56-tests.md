@@ -12,12 +12,12 @@
 | C3 local | `StripeSuscripcionesAdapterTest.falloHttpDeStripeSuscripcionesEmiteEventoSinMensajeNiCausaExterna` | Stripe suscripciones 500 con mensaje canario; comprueba `stripe_subscriptions` / `checkout.create`, traceId y ausencia de cause/secreto. |
 | C3 local | `CanalCorreoSmtpAdapterTest.falloSmtpEmiteEventoCategorizadoSinTextoExternoNiCausa` | `MailSendException` sintética; comprueba `smtp` / `email.send`, outcome, traceId y ausencia de texto/cause. SMTP no usa protocolo HTTP ni WireMock. |
 | C3 modos adicionales | Suites de cada adaptador indicadas arriba | Sólo quedan demostrados los escenarios descritos por cada test; 4xx, timeout, interrupción, error de conexión y respuesta malformada no se deben inferir si no están expresamente cubiertos por un test. La suite WireMock debe ejecutarse con sockets habilitados. | No se declara cobertura universal de todos los modos de fallo por frontera a partir de una única prueba 5xx. |
-| C3 externo | `CollectorAcceptance-<environment>` (fuera del repo) | Evento sintético `provider.request.failed` emitido en ambiente de prueba usando su collector configurado y SLA aprobado | Prueba ingestión, regla activa, notificación recibida y latencia dentro del SLA configurado. Requiere SLA y evidencia adjunta para marcar C3 PASS. |
-| C4 | `CuotaExhaustionEventIntegrationTest` | Token bucket/clock controlados, para limitadores de Alpaca, Alpha Vantage, Finnhub y Polygon | Segundo consumo rechazado; evento estructurado con `provider.quota.exhausted`, ambiente, operation y traceId; no se envía HTTP. El marcador legacy no reemplaza `event`. |
-| C4 externo | `CollectorAcceptance-<environment>` (fuera del repo) | Evento sintético `provider.quota.exhausted` en ambiente de prueba | Regla del collector genera notificación y conserva traceId. Requiere evidencia adjunta para marcar C4 PASS. |
+| C3 externo diferido | `CollectorAcceptance-<environment>` (tarea operacional posterior) | Evento sintético `provider.request.failed` emitido en ambiente de prueba usando su collector configurado y SLA aprobado | Ingestión, regla activa, notificación y latencia. Diferido fuera de SCRUM-56 por decisión explícita del usuario; no se declara aceptado aquí. |
+| C4 | `CuotaExhaustionEventIntegrationTest.limitaEventosDeAlarmaAUnEventoPorProveedorCadaDiezSegundos` | Token bucket/reloj controlado para cada limitador: tres rechazos dentro de 10 s y otro al cumplirlo | Dentro del intervalo solo hay un evento estructurado y un log ERROR por proveedor; al cumplir 10 s se permite la segunda emisión. Comprueba los cuatro proveedores, traceId, operation, outcome, JSON, contadores y que toda llamada rechazada siga rechazada. |
+| C4 externo diferido | `CollectorAcceptance-<environment>` (tarea operacional posterior) | Evento sintético `provider.quota.exhausted` en ambiente de prueba | Regla del collector genera notificación y conserva traceId. Diferido explícitamente fuera de SCRUM-56; no se declara aceptado aquí. |
 | C5 | `SecretRedactionIntegrationTest` (WireMock + appender + MockMvc) | Canarios únicos en Alpha/Finnhub/Polygon URL query, Authorization header, claves Alpaca, Stripe body/error.message, SMTP error, excepción de broker y respuesta HTTP genérica | Ningún canario en JSON completo, logger message, MDC, stack/cause de errores provider ni respuesta HTTP; `GlobalExceptionHandler` no registra `Throwable` provider. |
 | C6 local | `ObservabilityProfileConfigurationTest.encoderSerializaUnEventoJSONUnicoConEnvironmentPorPerfil` | Configura `LogstashEncoder` para dev/staging/prod/test, serializa un evento Logback real por ambiente y parsea con Jackson `STRICT_DUPLICATE_DETECTION` | JSON parseable sin claves duplicadas; timestamp, application, environment, traceId, event y logger presentes; no `@timestamp`; la prueba de configuración existente verifica sólo console appender y ausencia de archivo. |
-| C6 externo | `CollectorAcceptance-<environment>` (fuera del repo) | Instalar/usar configuración aprobada del ambiente; emitir log/evento sintético y ejecutar prueba de purga | Evidencia de destino, ingestión, filtros, alerta y purga según plazo configurado. No se ejecuta ni se marca PASS sin collector real/config. |
+| C6 externo diferido | `CollectorAcceptance-<environment>` (tarea operacional posterior) | Usar configuración aprobada del ambiente; emitir log/evento sintético y ejecutar prueba de purga | Evidencia de destino, ingestión, filtros, alerta y purga según plazo configurado. Diferido fuera de SCRUM-56; no se declara aceptado aquí. |
 
 ## Inventario revisado de proveedores y trabajos
 
@@ -30,9 +30,9 @@
 - No hay `@Async` actualmente. Un salto asíncrono añadido luego debe probar propagación explícita de
   traceId; MDC no se copia implícitamente.
 
-## Criterios externos y bloqueo
+## Aceptación operacional diferida
 
-El test externo no existe como test de Maven porque el usuario decidió que el collector queda fuera del
-repositorio y no hay destino/plazo configurado en esta rama. La evidencia de `CollectorAcceptance` es
-necesaria para completar los criterios C3/C4/C6; una prueba local del evento JSON solo demuestra la
-emisión del productor y no demuestra alarma, destino ni retención.
+Por decisión explícita del usuario —“Solo JSON stdout, collector y retención externos”— el test externo
+no es condición de cierre de este PR. `CollectorAcceptance` queda como artefacto de la tarea operacional
+posterior. Las pruebas locales demuestran el productor JSON/eventos y no afirman ingestión, entrega de
+alarmas, destino ni retención.

@@ -113,12 +113,12 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
     }
 
     private void emitirAlarma(Instant ahora, Ventana ventana) {
-        ObservabilityEvents.quotaExhausted(proveedorNormalizado(), "market_data.request");
         if (ultimaAlarma != null && Duration.between(ultimaAlarma, ahora).compareTo(ESPACIO_ENTRE_ALARMAS) < 0) {
             return;
         }
         ultimaAlarma = ahora;
         alarmasEmitidas++;
+        ObservabilityEvents.quotaExhausted(proveedorNormalizado(), "market_data.request");
         log.error("{}: se intentó superar el tope de diseño ({} de {} llamadas por {}). "
                         + "Llamadas en la ventana: {}, rechazadas acumuladas: {}",
                 marcadorAlarma, ventana.tope, ventana.limite.llamadas(), ventana.limite.periodo(),

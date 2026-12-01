@@ -18,6 +18,7 @@ import org.slf4j.MDC;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayInputStream;
 
@@ -25,25 +26,41 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CuotaExhaustionEventIntegrationTest {
     @Test
-    void cadaLimitadorEmiteEventoCategorizadoCuandoRechaza() {
+    void limitaEventosDeAlarmaAUnEventoPorProveedorCadaDiezSegundos() {
         Logger logger = (Logger) LoggerFactory.getLogger("observability.events");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
+        Logger quotaLogger = (Logger) LoggerFactory.getLogger(LimitadorCuotaTokenBucketAdapter.class);
+        ListAppender<ILoggingEvent> quotaAppender = new ListAppender<>();
+        quotaAppender.start();
+        quotaLogger.addAppender(quotaAppender);
         MDC.put("traceId", UUID.randomUUID().toString());
         try {
             List.of("ALPACA", "ALPHA_VANTAGE", "FINNHUB", "POLYGON").forEach(provider -> {
-                RelojPort clock = Instant::now;
+                AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+                RelojPort clock = now::get;
                 var limit = new LimitadorCuotaTokenBucketAdapter(provider,
                         List.of(LimitadorCuotaTokenBucketAdapter.Limite.porMinuto(1)), 100, clock);
                 assertThat(limit.intentarConsumir()).isTrue();
                 assertThat(limit.intentarConsumir()).isFalse();
+                assertThat(limit.intentarConsumir()).isFalse();
+                assertThat(limit.intentarConsumir()).isFalse();
+                assertThat(limit.estadisticas().alarmasEmitidas()).isEqualTo(1);
+                now.set(now.get().plusSeconds(10));
+                assertThat(limit.intentarConsumir()).isFalse();
+                assertThat(limit.estadisticas().alarmasEmitidas()).isEqualTo(2);
             });
             List<ILoggingEvent> alerts = appender.list.stream()
                     .filter(e -> "provider.quota.exhausted".equals(e.getMDCPropertyMap().get("event"))).toList();
-            assertThat(alerts).hasSize(4);
+            assertThat(alerts).hasSize(8);
             assertThat(alerts).extracting(e -> e.getMDCPropertyMap().get("provider"))
-                    .containsExactlyInAnyOrder("alpaca", "alpha_vantage", "finnhub", "polygon");
+                    .containsExactlyInAnyOrder("alpaca", "alpaca", "alpha_vantage", "alpha_vantage",
+                            "finnhub", "finnhub", "polygon", "polygon");
+            List<ILoggingEvent> quotaAlarms = quotaAppender.list.stream()
+                    .filter(event -> event.getFormattedMessage().contains("ALARMA_CUOTA_")).toList();
+            assertThat(quotaAlarms).hasSize(8)
+                    .allSatisfy(event -> assertThat(event.getFormattedMessage()).contains("ALARMA_CUOTA_"));
             LoggerContext jsonContext = new LoggerContext();
             try {
                 String xml = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/logback-spring.xml"))
@@ -81,6 +98,8 @@ class CuotaExhaustionEventIntegrationTest {
             MDC.clear();
             logger.detachAppender(appender);
             appender.stop();
+            quotaLogger.detachAppender(quotaAppender);
+            quotaAppender.stop();
         }
     }
 }

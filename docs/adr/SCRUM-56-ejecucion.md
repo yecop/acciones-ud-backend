@@ -15,9 +15,9 @@ La suite dirigida pasa correlación de éxito/fallo para los seis schedulers, re
 
 Las pruebas de WireMock existentes y la nueva prueba de Mercado que valida una respuesta HTTP fallida no pudieron completar una ejecución confiable dentro del sandbox por restricciones de sockets. Deben repetirse en la ejecución escalada/CI. La prueba HTTP nueva cubre respuesta 503 absorbida y canarios en URL/cuerpo; la prueba Stripe de canarios queda en `StripePasarelaAdapterTest`.
 
-## Aceptación externa pendiente
+## Aceptación operacional diferida por decisión de alcance
 
-Collector, destino, reglas de alarma/notificaciones y retención son externos y no se configuraron. C3, C4 y C6 completos quedan **BLOCKED**, aunque la aplicación emita eventos estructurados. No se declara ingestión, entrega de alarma ni purga de retención aprobadas sin `CollectorAcceptance-<environment>` según ADR SCRUM-56.
+El usuario decidió: “Solo JSON stdout, collector y retención externos”. El collector, destino, reglas/notificaciones y retención no se configuran en esta tarea; se difieren explícitamente a trabajo operacional posterior y no se declaran aceptados en este PR.
 
 ## Reejecución dirigida de fronteras (2026-11-30)
 
@@ -76,3 +76,25 @@ AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify
 Resultado: **BUILD SUCCESS; 693 tests, 0 failures, 0 errors, 122 skipped**. Las pruebas PostgreSQL/Testcontainers se omitieron por falta de Docker local. CI de GitHub debe volver a ejecutarse al subir esta corrección.
 
 El segundo CI confirmó que las aserciones aún dependían del nivel efectivo `INFO` del logger. Se fija temporalmente el nivel en la prueba que verifica eventos exitosos y se restaura al finalizar. La suite completa se repitió después de ese ajuste con el mismo comando: **BUILD SUCCESS; 693 tests, 0 failures, 0 errors, 122 skipped**. La ejecución local no sustituye el CI, que debe repetirse con este último commit.
+
+## Cambios solicitados en revisión del PR #34 (2026-12-01)
+
+Se movió `ObservabilityEvents.quotaExhausted` después del control de intervalo en `emitirAlarma`; así, tanto el evento estructurado como el log ERROR se emiten como máximo una vez cada 10 segundos por instancia/proveedor. `CuotaExhaustionEventIntegrationTest` realiza tres rechazos dentro del intervalo y uno al cumplirse 10 segundos para cada uno de los cuatro limitadores; verifica conteo de eventos y `alarmasEmitidas`.
+
+Prueba dirigida:
+
+```text
+AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B -Dtest=CuotaExhaustionEventIntegrationTest test
+```
+
+Resultado: **BUILD SUCCESS; 1 test, 0 failures, 0 errors, 0 skipped**.
+
+Verificación completa después de incorporar el pull de main y este cambio:
+
+```text
+AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify
+```
+
+Resultado: **BUILD SUCCESS; 774 tests, 0 failures, 0 errors, 155 skipped**. Las omitidas son suites PostgreSQL/Testcontainers por Docker no disponible localmente. El CI de GitHub posterior al push debe confirmar la rama actualizada.
+
+Al fortalecer la aserción del log legacy, una reejecución completa detectó que el appender contaba también los cuatro logs INFO de inicialización; el test fue corregido para contar solo los mensajes `ALARMA_CUOTA_`. La ejecución dirigida posterior pasó (**1 test, 0 failures, 0 errors, 0 skipped**). El CI completo del commit corregido sigue siendo la verificación final de la rama.
