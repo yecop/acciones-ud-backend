@@ -77,6 +77,8 @@ accionesud:
     pagos: ${PAGOS_PASARELA:deshabilitado}
     # Acceso premium (SCRUM-54): jdbc lee la tabla suscripcion; simulado usa premium-usuarios (perfil test).
     premium: ${PREMIUM_ADAPTADOR:jdbc}
+    # Relaciones inversionista–comisionista (SCRUM-52): jdbc con base de datos, memoria en el perfil test.
+    comisionistas: ${COMISIONISTAS_ADAPTADOR:jdbc}
     # Lado EE. UU. (NYSE/NASDAQ): SCRUM-43, simulado (por defecto) | alpaca.
     # SCRUM-44 gestiona LSE/TSE/ASX en `broker-internacional`; una propiedad por lado.
     # Nunca se conecta a Alpaca real en pruebas.
