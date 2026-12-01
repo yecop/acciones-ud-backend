@@ -197,10 +197,13 @@ accionesud:
         api-key: ${POLYGON_API_KEY:}
         limite-llamadas-por-minuto: ${POLYGON_LIMITE_LLAMADAS_MINUTO:5}
       # Marketstack: único proveedor con cotizaciones de LSE (Londres) en plan gratuito (datos EOD).
+      # Cuota del plan gratuito: 100 solicitudes al MES. El limitador aplica tope por minuto
+      # (suaviza ráfagas) y por mes (guarda real de la cuota); al 60% de diseño = 60 llamadas/mes.
       marketstack:
         api-key: ${MARKETSTACK_API_KEY:}
         base-url: ${MARKETSTACK_BASE_URL:https://api.marketstack.com/v1}
-        limite-llamadas-por-minuto: ${MARKETSTACK_LIMITE_LLAMADAS_MINUTO:5}
+        limite-llamadas-por-minuto: ${MARKETSTACK_LIMITE_LLAMADAS_MINUTO:1}
+        limite-llamadas-por-mes: ${MARKETSTACK_LIMITE_LLAMADAS_MES:100}
     # Servicio de Datos de Mercado (SCRUM-24): un único actualizador consulta a Alpaca
     # (una llamada agrupada cada intervalo-ms) y los endpoints leen siempre de la caché.
     cotizaciones:

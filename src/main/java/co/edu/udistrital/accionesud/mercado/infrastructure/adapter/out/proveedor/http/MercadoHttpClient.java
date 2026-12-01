@@ -124,18 +124,35 @@ public class MercadoHttpClient {
                     httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
 
             if (respuesta.statusCode() / 100 != 2) {
-                log.warn("Respuesta no exitosa de {} (status {})", url, respuesta.statusCode());
+                log.warn("Respuesta no exitosa de {} (status {})", redactar(url), respuesta.statusCode());
                 return Optional.empty();
             }
             return Optional.of(objectMapper.readTree(respuesta.body()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            log.warn("Consulta interrumpida a {}", url);
+            log.warn("Consulta interrumpida a {}", redactar(url));
             return Optional.empty();
         } catch (Exception e) {
-            log.warn("Error consultando {}: {}", url, e.getMessage());
+            log.warn("Error consultando {}: {}", redactar(url), e.getMessage());
             return Optional.empty();
         }
+    }
+
+    /**
+     * Oculta el valor de los parámetros sensibles (claves de API) en una URL antes de
+     * registrarla en el log. Los proveedores de mercado pasan su credencial en el query
+     * string ({@code access_key}, {@code apikey}, {@code token}...); registrarla en claro
+     * filtraría el secreto a los logs. Cada valor sensible se reemplaza por {@code ***}.
+     *
+     * <p>Es {@code static} y sin estado para poder probarse de forma aislada.</p>
+     */
+    static String redactar(String url) {
+        if (url == null || url.isBlank()) {
+            return url;
+        }
+        // Reemplaza "<param>=<valor>" por "<param>=***" para los parámetros sensibles,
+        // sin importar mayúsculas/minúsculas ni su posición en el query string.
+        return url.replaceAll("(?i)(access_key|api_key|apikey|apiKey|token|key)=[^&]*", "$1=***");
     }
 
     /** Entrada de caché: valor JSON y su instante de expiración. */

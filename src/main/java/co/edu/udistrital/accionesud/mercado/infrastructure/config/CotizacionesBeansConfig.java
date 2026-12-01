@@ -69,7 +69,8 @@ public class CotizacionesBeansConfig {
         int tope = internacional.getPorcentajeTope();
         Map<String, LimitadorCuotaPort> limitadores = Map.of(
                 marketstack.nombre(), new LimitadorCuotaTokenBucketAdapter(marketstack.nombre(),
-                        List.of(Limite.porMinuto(p.getMarketstack().getLimiteLlamadasPorMinuto())), tope, reloj),
+                        List.of(Limite.porMinuto(p.getMarketstack().getLimiteLlamadasPorMinuto()),
+                                Limite.porMes(p.getMarketstack().getLimiteLlamadasPorMes())), tope, reloj),
                 alphaVantage.nombre(), new LimitadorCuotaTokenBucketAdapter(alphaVantage.nombre(),
                         List.of(Limite.porMinuto(p.getAlphaVantage().getLimiteLlamadasPorMinuto()),
                                 Limite.porDia(p.getAlphaVantage().getLimiteLlamadasPorDia())), tope, reloj),

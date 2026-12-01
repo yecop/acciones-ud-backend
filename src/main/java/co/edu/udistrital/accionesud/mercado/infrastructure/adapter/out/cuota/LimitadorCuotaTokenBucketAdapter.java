@@ -54,6 +54,11 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
         public static Limite porDia(long llamadas) {
             return new Limite(llamadas, Duration.ofDays(1));
         }
+
+        /** Cuota mensual (periodo de 30 días). Útil para planes con tope por mes (p. ej. Marketstack). */
+        public static Limite porMes(long llamadas) {
+            return new Limite(llamadas, Duration.ofDays(30));
+        }
     }
 
     private final String proveedor;

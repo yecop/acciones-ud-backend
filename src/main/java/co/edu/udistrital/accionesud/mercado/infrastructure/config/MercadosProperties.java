@@ -353,8 +353,15 @@ public class MercadosProperties {
     public static class Marketstack {
         private String apiKey;
         private String baseUrl = "https://api.marketstack.com/v1";
-        /** Plan gratuito: cuota mensual baja; se limita de forma conservadora por minuto. */
-        private long limiteLlamadasPorMinuto = 5;
+        /**
+         * Plan gratuito: 100 solicitudes al MES (no por minuto). Se limita de forma
+         * conservadora por minuto para suavizar ráfagas y, sobre todo, por mes para no
+         * agotar la cuota mensual del plan gratuito. Con 1/min el ciclo internacional
+         * (1 ticker/60 s) no revienta el tope por minuto; el tope mensual es la guarda real.
+         */
+        private long limiteLlamadasPorMinuto = 1;
+        /** Cuota mensual del plan gratuito de Marketstack. */
+        private long limiteLlamadasPorMes = 100;
 
         public String getBaseUrl() {
             return baseUrl;
@@ -370,6 +377,14 @@ public class MercadosProperties {
 
         public void setLimiteLlamadasPorMinuto(long limiteLlamadasPorMinuto) {
             this.limiteLlamadasPorMinuto = limiteLlamadasPorMinuto;
+        }
+
+        public long getLimiteLlamadasPorMes() {
+            return limiteLlamadasPorMes;
+        }
+
+        public void setLimiteLlamadasPorMes(long limiteLlamadasPorMes) {
+            this.limiteLlamadasPorMes = limiteLlamadasPorMes;
         }
 
         public String getApiKey() {
