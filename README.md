@@ -100,11 +100,12 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son once. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son doce. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
 `NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
-`ComisionistasPostgresIntegrationTest` y `OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest` y
+`OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -144,6 +145,11 @@ para validar `clean verify` en CI.
 | GET | `/api/v1/cuenta/movimientos` | historial de movimientos de fondos |
 | POST | `/api/v1/cuenta/recargas` | recarga con Stripe Checkout (rol INVERSIONISTA, `Idempotency-Key`) |
 | POST | `/api/v1/pagos/stripe/webhook` | avisos firmados de Stripe (público, verifica `Stripe-Signature`) |
+| GET | `/api/v1/suscripciones/planes` | planes premium (rol INVERSIONISTA) |
+| GET | `/api/v1/suscripciones/actual` | suscripción más reciente; `{"estado":"BASICA"}` si nunca tuvo |
+| POST | `/api/v1/suscripciones/checkout` | crea la suscripción PENDIENTE y la sesión de Stripe Checkout |
+| DELETE | `/api/v1/suscripciones/actual` | cancela la suscripción vigente, también en Stripe |
+| POST | `/api/v1/suscripciones/stripe/webhook` | avisos firmados de Stripe sobre suscripciones (público) |
 | GET | `/api/v1/comisionistas` | comisionistas activos y con certificación vigente (rol INVERSIONISTA) |
 | GET | `/api/v1/perfil/comisionista` | comisionista vigente del inversionista; 204 si no tiene |
 | PUT | `/api/v1/perfil/comisionista` | asigna o cambia el comisionista |
@@ -331,6 +337,58 @@ stripe listen --forward-to localhost:8080/api/v1/pagos/stripe/webhook
 
 El comando imprime el `whsec_…` que va en `STRIPE_WEBHOOK_SECRET` (si el backend corre en otro
 puerto, cambiarlo en la URL).
+
+### Suscripción premium (SCRUM-54)
+
+El módulo `suscripciones` cobra el plan premium con Stripe Checkout en modo `subscription`, sobre
+`plan_suscripcion`, `suscripcion`, `pago_suscripcion` y `evento_pago_procesado` (V14) y la columna
+`suscripcion.sesion_pago_id` (V19). Usa el mismo interruptor y las mismas claves de las recargas
+(`PAGOS_PASARELA=stripe`, `STRIPE_SECRET_KEY`); sin ellos, pagar responde `503 PASARELA_NO_CONFIGURADA`.
+
+- **Pagar:** `POST /api/v1/suscripciones/checkout {"planId": "MENSUAL" | "ANUAL"}` crea la
+  suscripción `PENDIENTE` y la sesión de Checkout (precio con `price_data` y `recurring`, así que no
+  hay que crear productos en Stripe; `Idempotency-Key = suscripcion-<id>`). Responde 201
+  `{suscripcion, urlPago, expiraEn}` y el front redirige a `urlPago`. Repetir con el mismo plan
+  retoma la sesión abierta; otro plan cancela la pendiente anterior. Con una `ACTIVA` responde
+  `409 SUSCRIPCION_ACTIVA`; si la sesión ya se pagó y falta el aviso, `409 PAGO_EN_PROCESO`; si
+  Stripe falla, `502 PASARELA_NO_DISPONIBLE`. La fila `PENDIENTE` se guarda (y se audita) solo
+  después de que Stripe crea la sesión, así que un fallo al crearla no deja una pendiente huérfana.
+  Al retomar una pendiente, solo una sesión vencida o inexistente en Stripe (`404 resource_missing`)
+  se descarta para empezar otra; un error transitorio al consultarla responde `502` sin cancelar
+  nada, porque la sesión podría estar pagada.
+- **Webhook:** `POST /api/v1/suscripciones/stripe/webhook` verifica `Stripe-Signature` con
+  `STRIPE_WEBHOOK_SECRET_SUSCRIPCIONES` (vacío = `STRIPE_WEBHOOK_SECRET`, que es lo que pasa con
+  `stripe listen`). En el panel de Stripe se registra como otro endpoint con los eventos
+  `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`,
+  `invoice.payment_failed`, `customer.subscription.updated` y `customer.subscription.deleted`. En
+  local: `stripe listen --forward-to localhost:8080/api/v1/suscripciones/stripe/webhook`.
+
+  | Aviso | Efecto |
+  |---|---|
+  | `checkout.session.completed` pagado | `PENDIENTE → ACTIVA` y registra el pago |
+  | `invoice.paid` | registra el pago (primer cobro o renovación) y el fin del periodo |
+  | `invoice.payment_failed` | registra el pago `RECHAZADO` |
+  | `customer.subscription.updated` | `past_due`/`unpaid` → `VENCIDA`; `active` → `ACTIVA` |
+  | `customer.subscription.deleted` | `CANCELADA` |
+  | `checkout.session.expired` | la `PENDIENTE` de esa sesión pasa a `CANCELADA` |
+
+  Las sesiones de recarga (modo `payment`) se ignoran.
+- **Idempotencia:** cada aviso se registra en `evento_pago_procesado` (proveedor
+  `STRIPE_SUSCRIPCIONES`, aparte de las recargas) en la misma transacción que sus efectos, y cada
+  pago tiene `referencia_proveedor` única (la factura). Un aviso repetido responde 200 `REPETIDO`
+  sin tocar nada, y la factura del checkout y su `invoice.paid` son un solo pago. `CANCELADA` es
+  terminal: un aviso atrasado no la reactiva.
+- **Cancelar:** `DELETE /api/v1/suscripciones/actual` cancela primero en Stripe
+  (`DELETE /v1/subscriptions/{id}`); si Stripe falla no cambia nada. Una pendiente se cancela y su
+  sesión se cierra.
+- **Acceso premium:** con `PREMIUM_ADAPTADOR=jdbc`, `AccesoPremiumPort` responde PREMIUM a quien
+  tiene una suscripción `ACTIVA`; las funciones premium (watchlist, alertas) solo usan ese puerto.
+  En el perfil `test` sigue el adaptador simulado.
+- **Auditoría y avisos:** cada cambio de estado queda en `auditoria_evento` (entidad
+  `SUSCRIPCION`, `SUSCRIPCION_ACTIVA`, `_VENCIDA`, `_CANCELADA`, `_PAGO_APROBADO`, ...) y publica
+  `SuscripcionActualizada`, que notifica al usuario.
+- **Pruebas:** la API de Stripe se simula con WireMock y los avisos se firman en la prueba; no se
+  usan credenciales reales.
 
 ### Comisionistas (SCRUM-52)
 
