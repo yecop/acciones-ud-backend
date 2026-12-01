@@ -57,6 +57,7 @@ jobs:
               "AuditoriaPostgresIntegrationTest",
               "NotificacionesPostgresIntegrationTest",
               "CuentaFondosPostgresIntegrationTest",
+              "ComisionistasPostgresIntegrationTest",
               "CanalCorreoMailpitIntegrationTest",
               "ComisionLiquidacionPostgresIntegrationTest",
               "EjecucionInternacionalPostgresIntegrationTest",
