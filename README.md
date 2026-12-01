@@ -669,6 +669,21 @@ deben versionar secretos: `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` y
 defecto; `ACCIONESUD_CORS_ALLOWED_ORIGINS` tambien lo es en `staging`. `.env.example`
 incluye todas las variables referenciadas en `application*.yml`.
 
+La aplicación emite logs JSON a stdout en todos los perfiles. `ACCIONESUD_ENVIRONMENT`
+identifica `dev`, `staging`, `prod` o `test`; los tres últimos perfiles fijan su valor
+por defecto al mismo nombre y rechazan una discrepancia. Los fallos de proveedor, cuota
+y scheduler llevan eventos categóricos con `traceId`, sin URLs, cuerpos, mensajes
+externos ni excepciones. El collector, sus destinos, alarmas y período de retención se
+configuran fuera del repositorio por ambiente. Para ejecutar Maven con el perfil `dev`:
+
+```bash
+ACCIONESUD_ENVIRONMENT=dev ./mvnw -B clean verify
+```
+
+La suite local valida emisión y redacción; no acredita ingestión, notificaciones ni
+retención del collector. Estos puntos requieren la aceptación externa descrita en
+`docs/adr/SCRUM-56-ejecucion.md`.
+
 ## Base de datos local
 
 ```bash

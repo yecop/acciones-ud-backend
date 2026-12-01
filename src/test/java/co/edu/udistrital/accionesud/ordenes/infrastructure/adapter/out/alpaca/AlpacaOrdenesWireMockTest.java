@@ -32,6 +32,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
@@ -668,6 +673,36 @@ class AlpacaOrdenesWireMockTest {
                 .doesNotContain("Authorization");
         assertThat(auditoriaMemoria.registros()).noneMatch(r -> detalle(r).contains(marcador)
                 || detalle(r).contains("Authorization"));
+    }
+
+    @Test
+    void falloHttpDeAlpacaOrdersEmiteEventoConProveedorYOperacionSinCuerpoNiCredenciales() {
+        String canary = "alpaca-orders-provider-canary";
+        postRespuesta(503, "{\"message\":\"" + canary + "\"}");
+        Logger eventLogger = (Logger) LoggerFactory.getLogger("observability.events");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        eventLogger.addAppender(appender);
+        String traceId = UUID.randomUUID().toString();
+        MDC.put("traceId", traceId);
+        try {
+            assertThatThrownBy(() -> servicio.enviar(orden))
+                    .isInstanceOf(BrokerOrdenesNoDisponibleException.class)
+                    .hasMessageNotContaining(canary).hasMessageNotContaining(CLAVE).hasMessageNotContaining(SECRETO);
+            ILoggingEvent event = appender.list.stream()
+                    .filter(log -> "provider.request.failed".equals(log.getMDCPropertyMap().get("event")))
+                    .findFirst().orElseThrow();
+            assertThat(event.getMDCPropertyMap()).containsEntry("provider", "alpaca_orders")
+                    .containsEntry("operation", "orders.http").containsEntry("outcome", "http_503")
+                    .containsEntry("traceId", traceId);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).doesNotContain(canary, CLAVE, SECRETO);
+            assertThat(event.getMDCPropertyMap().toString()).doesNotContain(canary, CLAVE, SECRETO);
+        } finally {
+            MDC.clear();
+            eventLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

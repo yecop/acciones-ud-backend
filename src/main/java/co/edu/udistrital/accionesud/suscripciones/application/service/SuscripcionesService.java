@@ -237,7 +237,7 @@ public class SuscripcionesService implements GestionarSuscripcionUseCase, Proces
         try {
             pasarela.expirarSesion(sesionId);
         } catch (RuntimeException e) {
-            log.warn("No se pudo cerrar la sesión de pago {}: {}", sesionId, e.getMessage());
+            log.warn("No se pudo cerrar una sesión de pago en el proveedor");
         }
     }
 

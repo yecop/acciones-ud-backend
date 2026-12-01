@@ -55,6 +55,7 @@ springdoc:
     operations-sorter: alpha
 
 accionesud:
+  environment: ${ACCIONESUD_ENVIRONMENT:dev}
   saldo-inicial-simulado: ${ACCIONESUD_SALDO_INICIAL_SIMULADO:100000.00}
   # SCRUM-46: recarga de saldo con pasarela. Se activa con PAGOS_PASARELA=stripe y las claves de
   # Stripe (modo prueba en desarrollo). Sin eso, POST /cuenta/recargas responde 503.

@@ -6,6 +6,7 @@ import co.edu.udistrital.accionesud.ordenes.domain.exception.BrokerOrdenesIncert
 import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenAlpacaRechazadaException;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoPendienteParaEnvioException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.EstadoExterno;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.alpaca.RedactorSecretos.ErrorAlpaca;
 import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
@@ -387,11 +388,17 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
 
     private HttpResponse<String> enviar(HttpRequest solicitud) {
         try {
-            return http.send(solicitud, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = http.send(solicitud, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() / 100 != 2) {
+                ObservabilityEvents.providerFailure("alpaca_orders", "orders.http", "http_" + response.statusCode());
+            }
+            return response;
         } catch (IOException e) {
+            ObservabilityEvents.providerFailure("alpaca_orders", "orders.http", ObservabilityEvents.outcome(e));
             return RespuestaFalla.DE_LA_RED;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            ObservabilityEvents.providerFailure("alpaca_orders", "orders.http", "interrupted");
             throw new BrokerOrdenesNoDisponibleException("Se interrumpió la llamada al proveedor");
         }
     }

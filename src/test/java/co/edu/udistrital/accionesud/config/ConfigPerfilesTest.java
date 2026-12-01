@@ -139,6 +139,8 @@ class ConfigPerfilesTest {
                 .withPropertyValues(
                         "spring.main.banner-mode=off",
                         "spring.profiles.active=prod",
+                        // An explicit blank property must override any synthetic process env used by CI.
+                        "AUTH_JWT_SECRET=",
                         "DATABASE_URL=jdbc:postgresql://db:5432/acciones_ud",
                         "DATABASE_USER=acciones",
                         "DATABASE_PASSWORD=clave-segura-de-prueba")

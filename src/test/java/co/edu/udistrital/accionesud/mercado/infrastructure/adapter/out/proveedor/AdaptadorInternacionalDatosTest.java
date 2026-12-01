@@ -19,6 +19,11 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -28,6 +33,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -150,6 +156,46 @@ class AdaptadorInternacionalDatosTest {
 
         assertThatThrownBy(() -> adaptador().consultarCotizaciones(Set.of("BP")))
                 .isInstanceOf(ProveedorNoDisponibleException.class);
+    }
+
+    @Test
+    void erroresDeAlphaFinnhubYPolygonEmitenEventosAntesDelFallbackSinFiltrarCredenciales() {
+        String canary = "international-provider-secret-canary";
+        properties.getProveedores().getAlphaVantage().setApiKey(canary + "-alpha");
+        properties.getProveedores().getFinnhub().setApiKey(canary + "-finnhub");
+        properties.getProveedores().getPolygon().setApiKey(canary + "-polygon");
+        respuestaAlphaVantage.set(null); // HTTP 503 absorbido por el fallback
+        respuestaFinnhub.set("{\"c\":0}"); // HTTP 200, esquema/precio no utilizable
+        respuestaPolygon.set(null); // HTTP 503 final
+
+        Logger eventsLogger = (Logger) LoggerFactory.getLogger("observability.events");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        eventsLogger.addAppender(appender);
+        String traceId = UUID.randomUUID().toString();
+        MDC.put("traceId", traceId);
+        try {
+            assertThatThrownBy(() -> adaptador().consultarCotizaciones(Set.of("BP")))
+                    .isInstanceOf(ProveedorNoDisponibleException.class);
+            List<ILoggingEvent> failures = appender.list.stream()
+                    .filter(event -> "provider.request.failed".equals(event.getMDCPropertyMap().get("event"))).toList();
+            assertThat(failures).hasSize(3);
+            assertThat(failures).extracting(event -> event.getMDCPropertyMap().get("provider"))
+                    .containsExactly("alpha_vantage", "finnhub", "polygon");
+            assertThat(failures).extracting(event -> event.getMDCPropertyMap().get("operation"))
+                    .containsExactly("market_data.get", "market_data.quote", "market_data.get");
+            failures.forEach(event -> {
+                assertThat(event.getMDCPropertyMap()).containsEntry("traceId", traceId)
+                        .containsKey("outcome");
+                assertThat(event.getThrowableProxy()).isNull();
+                assertThat(event.getFormattedMessage()).doesNotContain(canary);
+                assertThat(event.getMDCPropertyMap().toString()).doesNotContain(canary);
+            });
+        } finally {
+            MDC.clear();
+            eventsLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
