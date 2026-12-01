@@ -8,6 +8,8 @@ import co.edu.udistrital.accionesud.administracion.infrastructure.adapter.out.pe
 import co.edu.udistrital.accionesud.auth.infrastructure.config.AuthProperties;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
 import co.edu.udistrital.accionesud.support.PostgresSpringSupport;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,8 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -101,6 +105,35 @@ class AdministracionPostgresIntegrationTest extends PostgresSpringSupport {
     @Test
     void administracionUsaAdaptadorJdbc() {
         assertThat(repositorio).isInstanceOf(AdministracionJdbcAdapter.class);
+    }
+
+    @Test
+    void listaUsuariosConNombreRolYCertificacionVigente() throws Exception {
+        LocalDate hoy = LocalDate.now(ZoneOffset.UTC);
+        UUID certificadoVigente = crearUsuario(2, 1);
+        UUID certificadoVencido = crearUsuario(2, 1);
+        UUID otroRol = crearUsuario(1, 1);
+        insertarCertificacion(certificadoVigente, hoy.minusDays(5), hoy.plusDays(5), true);
+        insertarCertificacion(certificadoVencido, hoy.minusDays(20), hoy.minusDays(1), true);
+
+        String contenido = mockMvc.perform(get(BASE + "/usuarios")
+                        .header("Authorization", "Bearer " + token("ADMIN", UUID.randomUUID())))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode usuarios = new ObjectMapper().readTree(contenido);
+
+        JsonNode vigente = usuarioEn(usuarios, certificadoVigente);
+        assertThat(vigente.path("nombre").asText()).isEqualTo("Usuario " + certificadoVigente);
+        assertThat(vigente.path("rol").asText()).isEqualTo("COMISIONISTA");
+        assertThat(vigente.path("certificado").asBoolean()).isTrue();
+
+        JsonNode vencido = usuarioEn(usuarios, certificadoVencido);
+        assertThat(vencido.path("rol").asText()).isEqualTo("COMISIONISTA");
+        assertThat(vencido.path("certificado").asBoolean()).isFalse();
+
+        JsonNode inversionista = usuarioEn(usuarios, otroRol);
+        assertThat(inversionista.path("rol").asText()).isEqualTo("INVERSIONISTA");
+        assertThat(inversionista.path("certificado").asBoolean()).isFalse();
     }
 
     @Test
@@ -275,6 +308,24 @@ class AdministracionPostgresIntegrationTest extends PostgresSpringSupport {
                 "scrum48-" + id + "@accionesud.local", "hash-de-prueba");
         usuariosCreados.add(id);
         return id;
+    }
+
+    private void insertarCertificacion(UUID usuarioId, LocalDate desde, LocalDate hasta, boolean activa) {
+        jdbc.update("""
+                INSERT INTO comisionista (usuario_id, numero_licencia, entidad_certificadora,
+                                          certificado_desde, certificado_hasta, activo)
+                VALUES (?, ?, 'AMV', ?, ?, ?)
+                """, usuarioId, "LIC-LISTADO-" + usuarioId, java.sql.Date.valueOf(desde),
+                java.sql.Date.valueOf(hasta), activa);
+    }
+
+    private static JsonNode usuarioEn(JsonNode usuarios, UUID id) {
+        for (JsonNode usuario : usuarios) {
+            if (id.toString().equals(usuario.path("id").asText())) {
+                return usuario;
+            }
+        }
+        throw new AssertionError("No se encontró el usuario " + id + " en la respuesta");
     }
 
     private String token(String rol, UUID sujeto) {

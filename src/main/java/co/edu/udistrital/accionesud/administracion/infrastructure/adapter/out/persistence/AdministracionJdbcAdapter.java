@@ -5,6 +5,7 @@ import co.edu.udistrital.accionesud.administracion.domain.model.CertificacionCom
 import co.edu.udistrital.accionesud.administracion.domain.model.ParametroSistema;
 import co.edu.udistrital.accionesud.administracion.domain.model.Rol;
 import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministrado;
+import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministradoResumen;
 import co.edu.udistrital.accionesud.administracion.domain.port.out.AdministracionRepositoryPort;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
@@ -73,6 +74,26 @@ public class AdministracionJdbcAdapter implements AdministracionRepositoryPort {
     @Override
     public List<Rol> listarRoles() {
         return jdbc.query(ROL + " ORDER BY id", MAPA_ROL);
+    }
+
+    @Override
+    public List<UsuarioAdministradoResumen> listarUsuarios() {
+        return jdbc.query("""
+                SELECT u.id,
+                       concat_ws(' ', NULLIF(trim(u.nombre), ''), NULLIF(trim(u.apellido), '')) AS nombre,
+                       r.nombre AS rol,
+                       CASE WHEN r.nombre = 'COMISIONISTA'
+                                 AND c.activo = TRUE
+                                 AND c.certificado_desde <= CURRENT_DATE
+                                 AND (c.certificado_hasta IS NULL OR c.certificado_hasta >= CURRENT_DATE)
+                            THEN TRUE ELSE FALSE END AS certificado
+                FROM usuario u
+                JOIN rol r ON r.id = u.rol_id
+                LEFT JOIN comisionista c ON c.usuario_id = u.id
+                ORDER BY lower(u.nombre), lower(u.apellido), u.id
+                """, (rs, fila) -> new UsuarioAdministradoResumen(
+                rs.getObject("id", UUID.class), rs.getString("nombre"), rs.getString("rol"),
+                rs.getBoolean("certificado")));
     }
 
     @Override

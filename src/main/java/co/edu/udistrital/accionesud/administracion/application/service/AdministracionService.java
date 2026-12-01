@@ -16,6 +16,7 @@ import co.edu.udistrital.accionesud.administracion.domain.model.CertificacionCom
 import co.edu.udistrital.accionesud.administracion.domain.model.ParametroSistema;
 import co.edu.udistrital.accionesud.administracion.domain.model.Rol;
 import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministrado;
+import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministradoResumen;
 import co.edu.udistrital.accionesud.administracion.domain.port.out.AdministracionRepositoryPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.AvisoCambioParametrosPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
@@ -75,6 +76,11 @@ public final class AdministracionService
     @Override
     public List<Rol> listarRoles() {
         return repositorio.listarRoles();
+    }
+
+    @Override
+    public List<UsuarioAdministradoResumen> listarUsuarios() {
+        return repositorio.listarUsuarios();
     }
 
     @Override

@@ -6,8 +6,10 @@ import co.edu.udistrital.accionesud.mercado.domain.model.CodigoMercado;
 import co.edu.udistrital.accionesud.mercado.domain.model.HorarioOperacion;
 import co.edu.udistrital.accionesud.mercado.domain.model.Mercado;
 import co.edu.udistrital.accionesud.mercado.domain.model.RestriccionMercado;
+import co.edu.udistrital.accionesud.mercado.domain.model.RestriccionMercadoListado;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.ConfiguracionMercadoRepositoryPort;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.MercadoCatalogoPort;
+import co.edu.udistrital.accionesud.mercado.domain.port.out.RestriccionesMercadoRepositoryPort;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -33,7 +35,8 @@ import java.util.UUID;
  */
 @Component
 @Profile("!test")
-public class MercadoCatalogoJdbcAdapter implements MercadoCatalogoPort, ConfiguracionMercadoRepositoryPort {
+public class MercadoCatalogoJdbcAdapter implements MercadoCatalogoPort, ConfiguracionMercadoRepositoryPort,
+        RestriccionesMercadoRepositoryPort {
 
     private static final String SQL_MERCADOS = """
             SELECT id, codigo, nombre, zona_horaria, hora_apertura, hora_cierre
@@ -63,6 +66,18 @@ public class MercadoCatalogoJdbcAdapter implements MercadoCatalogoPort, Configur
     @Override
     public Optional<Mercado> buscarPorCodigo(CodigoMercado codigo) {
         return consultarMercados(codigo).stream().findFirst().map(this::construir);
+    }
+
+    @Override
+    public List<RestriccionMercadoListado> listarTodas() {
+        return jdbc.query("""
+                SELECT r.id, m.codigo AS mercado, r.motivo, r.activa
+                FROM restriccion_mercado r
+                JOIN mercado m ON m.id = r.mercado_id
+                ORDER BY m.codigo, r.inicia_en DESC, r.id
+                """, (rs, fila) -> new RestriccionMercadoListado(
+                rs.getObject("id", UUID.class), rs.getString("mercado"), rs.getString("motivo"),
+                rs.getBoolean("activa")));
     }
 
     private List<DatosMercado> consultarMercados(CodigoMercado codigo) {

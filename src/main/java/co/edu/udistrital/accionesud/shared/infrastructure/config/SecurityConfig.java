@@ -53,6 +53,7 @@ public class SecurityConfig {
                                 "/api/v1/pagos/stripe/webhook",
                                 "/api/v1/suscripciones/stripe/webhook")
                         .permitAll()
+                        .requestMatchers("/api/v1/restricciones").hasAnyRole("ADMIN", "LEGAL")
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2

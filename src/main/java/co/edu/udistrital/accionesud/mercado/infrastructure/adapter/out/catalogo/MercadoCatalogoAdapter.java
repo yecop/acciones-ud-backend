@@ -6,8 +6,10 @@ import co.edu.udistrital.accionesud.mercado.domain.model.CodigoMercado;
 import co.edu.udistrital.accionesud.mercado.domain.model.HorarioOperacion;
 import co.edu.udistrital.accionesud.mercado.domain.model.Mercado;
 import co.edu.udistrital.accionesud.mercado.domain.model.RestriccionMercado;
+import co.edu.udistrital.accionesud.mercado.domain.model.RestriccionMercadoListado;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.ConfiguracionMercadoRepositoryPort;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.MercadoCatalogoPort;
+import co.edu.udistrital.accionesud.mercado.domain.port.out.RestriccionesMercadoRepositoryPort;
 import co.edu.udistrital.accionesud.mercado.infrastructure.config.MercadosProperties;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,7 +39,8 @@ import java.util.UUID;
  */
 @Component
 @Profile("test")
-public class MercadoCatalogoAdapter implements MercadoCatalogoPort, ConfiguracionMercadoRepositoryPort {
+public class MercadoCatalogoAdapter implements MercadoCatalogoPort, ConfiguracionMercadoRepositoryPort,
+        RestriccionesMercadoRepositoryPort {
 
     private final Map<CodigoMercado, Configuracion> mercados = new EnumMap<>(CodigoMercado.class);
 
@@ -76,6 +80,18 @@ public class MercadoCatalogoAdapter implements MercadoCatalogoPort, Configuracio
     public Optional<Mercado> buscarPorCodigo(CodigoMercado codigo) {
         Configuracion configuracion = mercados.get(codigo);
         return configuracion == null ? Optional.empty() : Optional.of(construir(configuracion));
+    }
+
+    @Override
+    public List<RestriccionMercadoListado> listarTodas() {
+        return mercados.values().stream()
+                .flatMap(configuracion -> configuracion.restricciones.values().stream()
+                        .map(restriccion -> new RestriccionMercadoListado(restriccion.id(),
+                                configuracion.codigo.name(), restriccion.motivo(),
+                                !configuracion.restriccionesDadasDeBaja.contains(restriccion.id()))))
+                .sorted(Comparator.comparing(RestriccionMercadoListado::mercado)
+                        .thenComparing(RestriccionMercadoListado::id))
+                .toList();
     }
 
     private Mercado construir(Configuracion configuracion) {
