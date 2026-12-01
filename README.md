@@ -154,6 +154,7 @@ para validar `clean verify` en CI.
 | GET | `/api/v1/notificaciones` | bandeja del usuario autenticado (roles INVERSIONISTA y COMISIONISTA) |
 | PATCH | `/api/v1/notificaciones/{id}/leida` | marca una notificación como leída (idempotente) |
 | PATCH | `/api/v1/notificaciones/leidas` | marca todas las no leídas; responde `{ "marcadas": n }` |
+| GET | `/api/v1/auditoria/eventos` | eventos de auditoría con filtros y paginación (rol LEGAL) |
 | GET | `/api/v1/cuenta/saldo` | saldo de la cuenta del usuario autenticado |
 | POST | `/api/v1/cuenta/depositos` | depósito simulado (rol INVERSIONISTA, `Idempotency-Key`) |
 | POST | `/api/v1/cuenta/retiros` | retiro simulado (rol INVERSIONISTA, `Idempotency-Key`) |
@@ -343,6 +344,21 @@ una notificación por destinatario en `notificacion` (V13):
   más recientes primero. `desde` acepta `2026-11-01` (inicio del día UTC) o un instante ISO 8601
   con zona. `tamano` va de 1 a 100. El usuario sale del token: una notificación ajena o inexistente
   responde `404 NO_ENCONTRADO`.
+
+### Auditoría de eventos (SCRUM-42)
+
+`GET /api/v1/auditoria/eventos?desde=&hasta=&tipo=&referenciaId=&pagina=0&tamano=20`
+(alias `/auditoria/eventos`) devuelve, solo para el rol `LEGAL`:
+`{contenido:[{id,tipo,actorId,referenciaId,fecha,traceId}],pagina,tamano,totalElementos,totalPaginas}`,
+más recientes primero (`ocurrido_en DESC, id DESC`). `tipo` es la `accion`, `referenciaId` es la
+`entidad_id` y `fecha` es `ocurrido_en`.
+
+- `tipo` y `referenciaId` son filtros exactos y opcionales. `actorId` y `referenciaId` se incluyen
+  aunque sean `null` (procesos del sistema o eventos sin entidad).
+- `desde` y `hasta` son días `YYYY-MM-DD` en UTC y ambos extremos son inclusivos (`hasta` abarca
+  el final de ese día). Si `desde` es posterior a `hasta`, responde `400 VALIDACION_FALLIDA`.
+- `pagina` empieza en 0 y `tamano` va de 1 a 100. La tabla `auditoria_evento` sigue siendo
+  append-only: el endpoint solo lee.
 
 ### Saldo, depósitos y retiros (SCRUM-25 y SCRUM-46)
 

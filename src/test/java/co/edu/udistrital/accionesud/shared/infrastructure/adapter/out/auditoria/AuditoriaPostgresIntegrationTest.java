@@ -1,5 +1,9 @@
 package co.edu.udistrital.accionesud.shared.infrastructure.adapter.out.auditoria;
 
+import co.edu.udistrital.accionesud.auditoria.application.dto.FiltroEventosAuditoria;
+import co.edu.udistrital.accionesud.auditoria.application.dto.PaginaEventosAuditoria;
+import co.edu.udistrital.accionesud.auditoria.application.port.in.ConsultarEventosAuditoriaUseCase;
+import co.edu.udistrital.accionesud.auditoria.domain.model.EventoAuditoria;
 import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEventosPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.RegistroAuditoriaPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
@@ -23,7 +27,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -72,6 +80,7 @@ class AuditoriaPostgresIntegrationTest extends PostgresSpringSupport {
     @Autowired RegistradorAuditoria auditoria;
     @Autowired RegistroAuditoriaPort puertoAuditoria;
     @Autowired PublicadorEventosPort eventos;
+    @Autowired ConsultarEventosAuditoriaUseCase consultaAuditoria;
     @Autowired Consumidor consumidor;
 
     private String trace;
@@ -134,6 +143,50 @@ class AuditoriaPostgresIntegrationTest extends PostgresSpringSupport {
 
         assertThat(auditadosConEsteTrace()).isZero();
         assertThat(consumidor.recibidos).isEmpty();
+    }
+
+    @Test
+    void consultaEventosConFiltrosYPaginacionDesdePostgres() {
+        String tipo = "CONSULTA_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String referencia = UUID.randomUUID().toString();
+        UUID actor = UUID.randomUUID();
+        Instant base = Instant.now().minus(10, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        insertarEvento(base, tipo, referencia, actor, "trace-consulta-a");
+        insertarEvento(base.plusSeconds(3600), tipo, referencia, null, "trace-consulta-b");
+        insertarEvento(base.plusSeconds(7200), tipo, referencia, actor, "trace-consulta-c");
+
+        PaginaEventosAuditoria primera = consultaAuditoria.listar(
+                new FiltroEventosAuditoria(tipo, referencia, null, null, 0, 2));
+        assertThat(primera.totalElementos()).isEqualTo(3);
+        assertThat(primera.totalPaginas()).isEqualTo(2);
+        assertThat(primera.contenido()).extracting(EventoAuditoria::traceId)
+                .containsExactly("trace-consulta-c", "trace-consulta-b");
+        assertThat(primera.contenido().get(0).actorId()).isEqualTo(actor);
+        assertThat(primera.contenido().get(0).fecha()).isEqualTo(base.plusSeconds(7200));
+        assertThat(primera.contenido().get(1).actorId()).isNull();
+
+        PaginaEventosAuditoria segunda = consultaAuditoria.listar(
+                new FiltroEventosAuditoria(tipo, referencia, null, null, 1, 2));
+        assertThat(segunda.contenido()).extracting(EventoAuditoria::traceId)
+                .containsExactly("trace-consulta-a");
+
+        PaginaEventosAuditoria rango = consultaAuditoria.listar(new FiltroEventosAuditoria(
+                tipo, referencia, base.plusSeconds(3600), base.plusSeconds(7200), 0, 10));
+        assertThat(rango.totalElementos()).isEqualTo(1);
+        assertThat(rango.contenido()).extracting(EventoAuditoria::traceId)
+                .containsExactly("trace-consulta-b");
+
+        PaginaEventosAuditoria sinTipo = consultaAuditoria.listar(
+                new FiltroEventosAuditoria(null, referencia, null, null, 0, 10));
+        assertThat(sinTipo.totalElementos()).isGreaterThanOrEqualTo(3);
+    }
+
+    private void insertarEvento(Instant ocurrido, String accion, String referencia, UUID actor, String trace) {
+        jdbc.update("""
+                INSERT INTO auditoria_evento (
+                    ocurrido_en, actor_id, accion, entidad, entidad_id, resultado, detalle, trace_id)
+                VALUES (?, ?, ?, 'CUENTA', ?, 'EXITOSO', '{}'::jsonb, ?)
+                """, Timestamp.from(ocurrido), actor, accion, referencia, trace);
     }
 
     @Test
