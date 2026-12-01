@@ -100,12 +100,12 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son doce. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son trece. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
 `NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
-`ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest` y
-`OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest`,
+`PropuestasPostgresIntegrationTest` y `OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -159,6 +159,12 @@ para validar `clean verify` en CI.
 | GET | `/api/v1/estrategias` | estrategias de sus clientes (rol COMISIONISTA) |
 | POST | `/api/v1/estrategias` | crea una estrategia para un cliente |
 | PATCH | `/api/v1/estrategias/{id}` | cambia nombre, descripción o estado |
+| GET | `/api/v1/propuestas` | propuestas del cliente o del comisionista (`estado`, `clienteId`) |
+| GET | `/api/v1/propuestas/{id}` | detalle con historial; 404 si no es tuya |
+| POST | `/api/v1/propuestas` | el comisionista crea una propuesta para su cliente |
+| POST | `/api/v1/propuestas/{id}/aprobar` | el cliente la aprueba |
+| POST | `/api/v1/propuestas/{id}/rechazar` | el cliente la rechaza con `{motivo}` |
+| POST | `/api/v1/propuestas/{id}/firmar` | el comisionista la firma y se crean las órdenes del cliente |
 
 ### Simulación de órdenes (SCRUM-37)
 
@@ -432,6 +438,47 @@ tiene como máximo un comisionista vigente (`finalizada_en IS NULL`, índice ún
   asociación que ya está vigente no cambia nada y responde `200`, aunque la certificación haya
   vencido después; asociarse a un comisionista no habilitado sí responde
   `422 COMISIONISTA_NO_HABILITADO`.
+
+### Propuestas de órdenes (SCRUM-53)
+
+El módulo `propuestas` usa `propuesta_orden` y `propuesta_orden_item` (V14), ajustadas en V21: la
+propuesta pertenece a la relación vigente (`asignacion_id`), la estrategia es opcional y se agregan
+título, nota, motivo de rechazo, fecha de firma y `propuesta_orden_historial`.
+
+- **Ciclo de vida:** `PENDIENTE_APROBACION → APROBADA → FIRMADA`, o `RECHAZADA` / `VENCIDA`. Una
+  acción que no corresponde al estado responde `409 TRANSICION_INVALIDA`; sobre una vencida,
+  `409 PROPUESTA_VENCIDA`.
+- **Crear (COMISIONISTA):** `POST /api/v1/propuestas {clienteId, titulo, nota?, estrategiaId?,
+  ordenes: [{ticker, lado, tipo, cantidad, precioLimite?}], venceEn}` responde 201 con el
+  historial. Solo para un cliente con relación vigente (si no, `404 CLIENTE_NO_ENCONTRADO`) y con el
+  comisionista activo y certificado (`403 ACCESO_DENEGADO`). Título de 3 a 80 caracteres, nota hasta
+  500, de 1 a 10 órdenes MARKET o LIMIT de acciones del catálogo y `venceEn` futuro, como máximo a
+  30 días. La estrategia debe estar activa y ser de esa relación. Los errores vienen por campo
+  (`ordenes[1].precioLimite`, ...).
+- **Aprobar o rechazar (INVERSIONISTA):** solo el cliente de la propuesta; para cualquier otro es
+  `404 PROPUESTA_NO_ENCONTRADA`. Rechazar exige `{motivo}` de 3 a 300 caracteres. Si la relación con
+  el comisionista ya terminó, no se puede aprobar.
+- **Firmar (COMISIONISTA):** solo una propuesta `APROBADA`. Crea las órdenes a nombre del cliente
+  con el mismo flujo de `POST /api/v1/ordenes` (simulación, reserva de fondos o acciones,
+  `comisionista_id`), una por orden de la propuesta y con la clave idempotente
+  `propuesta-<id de la orden en la propuesta>`. Todo va en una transacción: si una orden falla
+  (fondos, acciones, proveedor), no se crea ninguna, la propuesta sigue `APROBADA` y se responde el
+  error de la orden. Con el mercado cerrado, las órdenes quedan encoladas para la apertura.
+- **Sin doble proceso:** cada transición bloquea la fila de la propuesta (`FOR UPDATE`). Repetir la
+  firma, o dos firmas a la vez, responde 200 con las mismas órdenes y no crea otras.
+- **Vencimiento:** cada `accionesud.propuestas.vencimiento.intervalo-ms` (60 s) un job marca
+  `VENCIDA` las vigentes cuya fecha pasó (`FOR UPDATE SKIP LOCKED`, hasta
+  `maximo-por-ciclo`). Mientras tanto las consultas ya las muestran como `VENCIDA`, y una acción
+  sobre ellas las marca en ese momento antes de responder 409.
+  `accionesud.propuestas.vencimiento.habilitado=false` apaga el job.
+- **Historial y auditoría:** cada cambio queda en `propuesta_orden_historial` (actor
+  `COMISIONISTA`, `INVERSIONISTA` o `SISTEMA`), que el detalle devuelve como `historial`, y en
+  `auditoria_evento` (entidad `PROPUESTA_ORDEN`, `PROPUESTA_CREADA`, `_APROBADA`, `_RECHAZADA`,
+  `_FIRMADA` con los ids de las órdenes, `_VENCIDA`) con `traceId`, en la misma transacción.
+- **Visibilidad:** el cliente ve todas sus propuestas; el comisionista, solo las de relaciones
+  vigentes. El listado acepta `estado` (estado efectivo), `clienteId` (comisionista), `pagina` y
+  `tamano`.
+
 
 ## Datos de mercado con cache (SCRUM-24)
 
