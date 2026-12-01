@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.auth.application.dto.SolicitudAlta;
 import co.edu.udistrital.accionesud.auth.application.port.out.BrokerPort;
 import co.edu.udistrital.accionesud.auth.domain.exception.BrokerNoDisponibleException;
 import co.edu.udistrital.accionesud.auth.infrastructure.config.AuthProperties;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
@@ -43,14 +44,17 @@ public class AlpacaBrokerAdapter implements BrokerPort {
                     .retrieve()
                     .body(JsonNode.class);
             if (respuesta == null || !respuesta.hasNonNull("id")) {
+                ObservabilityEvents.providerFailure("alpaca_broker", "account.create", "invalid_response");
                 throw new BrokerNoDisponibleException("Alpaca respondió sin id de cuenta", null);
             }
             return respuesta.get("id").asText();
         } catch (RestClientResponseException e) {
-            throw new BrokerNoDisponibleException("Alpaca respondió HTTP " + e.getStatusCode().value(), e);
+            ObservabilityEvents.providerFailure("alpaca_broker", "account.create", "http_" + e.getStatusCode().value());
+            throw new BrokerNoDisponibleException("Alpaca respondió HTTP " + e.getStatusCode().value(), null);
         } catch (RestClientException e) {
+            ObservabilityEvents.providerFailure("alpaca_broker", "account.create", ObservabilityEvents.outcome(e));
             throw new BrokerNoDisponibleException(
-                    "Alpaca no respondió (" + e.getClass().getSimpleName() + ")", e);
+                    "Alpaca no respondió (" + e.getClass().getSimpleName() + ")", null);
         }
     }
 

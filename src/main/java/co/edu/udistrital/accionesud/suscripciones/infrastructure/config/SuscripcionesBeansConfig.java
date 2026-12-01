@@ -59,7 +59,7 @@ public class SuscripcionesBeansConfig {
             String urlCancelacion) {
         PagosProperties.Stripe stripe = properties.getStripe();
         Duration timeout = Duration.ofSeconds(stripe.getTimeoutSegundos());
-        log.info("Suscripciones premium con Stripe ({})", stripe.getBaseUrl());
+        log.info("Suscripciones premium con Stripe habilitadas");
         return new StripeSuscripcionesAdapter(HttpClient.newBuilder().connectTimeout(timeout).build(), json,
                 stripe.getBaseUrl(), stripe.getSecretKey(), urlExito, urlCancelacion, timeout,
                 Reintentos.POR_DEFECTO, d -> Thread.sleep(d.toMillis()));

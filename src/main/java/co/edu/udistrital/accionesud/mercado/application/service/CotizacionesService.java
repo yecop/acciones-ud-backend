@@ -153,8 +153,7 @@ public class CotizacionesService implements ConsultarAccionesUseCase, Actualizar
             return ResultadoActualizacion.OMITIDO_CUOTA_AGOTADA;
         } catch (RuntimeException e) {
             fuenteDisponible.put(fuente.fuente(), false);
-            LOG.log(Level.WARNING, "Falla consultando " + fuente.fuente()
-                    + "; se seguirá sirviendo el último dato en caché: " + e.getMessage());
+            LOG.log(Level.WARNING, "Falla consultando el proveedor de cotizaciones; se seguirá sirviendo la caché.");
             return ResultadoActualizacion.FALLA_PROVEEDOR;
         }
     }

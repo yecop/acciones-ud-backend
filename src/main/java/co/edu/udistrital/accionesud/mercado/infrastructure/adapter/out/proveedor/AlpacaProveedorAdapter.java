@@ -62,12 +62,16 @@ public class AlpacaProveedorAdapter implements ProveedorDatosMercadoPort {
                 "APCA-API-KEY-ID", config.getApiKey(),
                 "APCA-API-SECRET-KEY", config.getApiSecret());
 
-        return httpClient.getJson(url, cabeceras)
-                .filter(json -> json.hasNonNull("is_open"))
-                .map(json -> {
+        return httpClient.getJson(url, cabeceras, "alpaca_market_data")
+                .flatMap(json -> {
+                    if (!json.hasNonNull("is_open")) {
+                        co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                                .providerFailure("alpaca_market_data", "market_status.get", "invalid_response");
+                        return Optional.empty();
+                    }
                     boolean abierto = json.get("is_open").asBoolean();
-                    return new EstadoReportado(abierto,
-                            abierto ? "Alpaca: mercado abierto" : "Alpaca: mercado cerrado");
+                    return Optional.of(new EstadoReportado(abierto,
+                            abierto ? "Alpaca: mercado abierto" : "Alpaca: mercado cerrado"));
                 });
     }
 }

@@ -80,7 +80,8 @@ class MercadoHttpClientRedaccionTest {
     @Test
     @DisplayName("camino de error: el log no expone la clave ni en la URL ni en el mensaje de la excepción")
     void caminoDeErrorNoExponeLaClave() {
-        Logger logger = (Logger) LoggerFactory.getLogger(MercadoHttpClient.class);
+        // Se escucha el logger raíz: cubre tanto el log del cliente como los eventos de observabilidad.
+        Logger logger = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
@@ -93,10 +94,16 @@ class MercadoHttpClientRedaccionTest {
 
             assertThat(cliente.getJsonSinCache(url, Map.of())).isEmpty();
 
-            assertThat(appender.list).isNotEmpty();
+            assertThat(appender.list)
+                    .as("el fallo queda registrado")
+                    .anySatisfy(evento -> assertThat(evento.getFormattedMessage())
+                            .isEqualTo("provider.request.failed"));
             assertThat(appender.list).allSatisfy(evento -> {
                 assertThat(evento.getFormattedMessage()).doesNotContain("SECRETO123");
-                assertThat(evento.getFormattedMessage()).contains("access_key=***");
+                assertThat(evento.getMDCPropertyMap().values()).noneMatch(v -> v.contains("SECRETO123"));
+                if (evento.getThrowableProxy() != null) {
+                    assertThat(evento.getThrowableProxy().getMessage()).doesNotContain("SECRETO123");
+                }
             });
         } finally {
             logger.detachAppender(appender);

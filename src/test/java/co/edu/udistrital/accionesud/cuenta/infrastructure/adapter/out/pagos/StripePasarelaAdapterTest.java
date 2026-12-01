@@ -25,6 +25,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,7 +117,7 @@ class StripePasarelaAdapterTest {
                 .withBody(error("idempotency_error", "idempotency_key_in_use"))));
 
         assertThatThrownBy(this::crear).isInstanceOf(PasarelaNoDisponibleException.class)
-                .hasMessageContaining("429").hasMessageContaining("idempotency_error");
+                .hasMessageContaining("429").hasMessageNotContaining("idempotency_error");
 
         assertThat(intentos()).isEqualTo(1);
         assertThat(esperas).isEmpty();
@@ -129,12 +133,39 @@ class StripePasarelaAdapterTest {
     }
 
     @Test
+    void mensajeDeErrorYClaveNoAparecenEnLogsNiEnExcepcion() {
+        String canary = "stripe-provider-secret-canary";
+        stripe.stubFor(post(urlEqualTo(RUTA)).willReturn(aResponse().withStatus(500)
+                .withBody("{\"error\":{\"type\":\"api_error\",\"message\":\"" + canary + "\"}}")));
+        Logger adapterLogger = (Logger) LoggerFactory.getLogger(StripePasarelaAdapter.class);
+        Logger eventsLogger = (Logger) LoggerFactory.getLogger("observability.events");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        adapterLogger.addAppender(appender);
+        eventsLogger.addAppender(appender);
+        try {
+            assertThatThrownBy(this::crear).isInstanceOf(PasarelaNoDisponibleException.class)
+                    .hasMessageNotContaining(canary);
+            assertThat(appender.list).isNotEmpty();
+            assertThat(appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList().toString())
+                    .doesNotContain(canary).doesNotContain("sk_test_prueba");
+            assertThat(appender.list).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
+            assertThat(appender.list).anySatisfy(event -> assertThat(event.getMDCPropertyMap())
+                    .containsEntry("event", "provider.request.failed").containsEntry("provider", "stripe_payments"));
+        } finally {
+            adapterLogger.detachAppender(appender);
+            eventsLogger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
     void un409ConcurrenteSeReintentaPeroUnIdempotencyErrorNo() {
         stripe.stubFor(post(urlEqualTo(RUTA)).willReturn(aResponse().withStatus(409)
                 .withBody(error("idempotency_error", "idempotency_key_in_use"))));
 
         assertThatThrownBy(this::crear).isInstanceOf(PasarelaNoDisponibleException.class)
-                .hasMessageContaining("idempotency_error");
+                .hasMessageNotContaining("idempotency_error");
         assertThat(intentos()).isEqualTo(1);
 
         stripe.resetAll();

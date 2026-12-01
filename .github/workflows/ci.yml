@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SPRING_PROFILES_ACTIVE: test
+      ACCIONESUD_ENVIRONMENT: test
+      AUTH_JWT_SECRET: acciones-ud-ci-only-secret-not-for-deployment
 
     steps:
       - name: Checkout
@@ -70,6 +72,7 @@ jobs:
               "ComisionLiquidacionPostgresIntegrationTest",
               "ReportesPostgresIntegrationTest",
               "EjecucionInternacionalPostgresIntegrationTest",
+              "OrdenesJdbcAdapterIntegrationTest",
           }
           ejecutadas = set()
           for ruta in glob.glob("target/surefire-reports/TEST-*.xml"):

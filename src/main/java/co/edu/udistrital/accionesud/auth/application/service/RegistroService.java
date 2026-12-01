@@ -75,7 +75,7 @@ public class RegistroService implements RegistrarUsuarioUseCase, ReintentarAltas
             return EstadoUsuario.ACTIVO;
         } catch (BrokerNoDisponibleException e) {
             auditoria.registrar("ALTA_BROKER_PENDIENTE", solicitud.usuarioId(),
-                    Map.of("motivo", String.valueOf(e.getMessage())));
+                    Map.of("motivo", "provider_unavailable"));
             return EstadoUsuario.PENDIENTE_ALTA;
         }
     }

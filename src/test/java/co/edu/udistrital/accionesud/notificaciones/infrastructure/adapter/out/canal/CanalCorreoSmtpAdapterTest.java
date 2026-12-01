@@ -12,6 +12,11 @@ import org.springframework.mail.MailException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -120,5 +125,35 @@ class CanalCorreoSmtpAdapterTest {
     void exigeRemitente() {
         assertThatThrownBy(() -> new CanalCorreoSmtpAdapter(servidor, " "))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void falloSmtpEmiteEventoCategorizadoSinTextoExternoNiCausa() {
+        String canary = "smtp-provider-message-canary";
+        servidor.error = new MailSendException("SMTP remote: " + canary);
+        Logger eventLogger = (Logger) LoggerFactory.getLogger("observability.events");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        eventLogger.addAppender(appender);
+        String traceId = UUID.randomUUID().toString();
+        MDC.put("traceId", traceId);
+        try {
+            assertThatThrownBy(() -> canal.enviar(NOTIFICACION, ANA))
+                    .isInstanceOf(EnvioFallidoException.class).hasNoCause()
+                    .hasMessageNotContaining(canary);
+            ILoggingEvent event = appender.list.stream()
+                    .filter(log -> "provider.request.failed".equals(log.getMDCPropertyMap().get("event")))
+                    .findFirst().orElseThrow();
+            assertThat(event.getMDCPropertyMap()).containsEntry("provider", "smtp")
+                    .containsEntry("operation", "email.send").containsEntry("outcome", "delivery_error")
+                    .containsEntry("traceId", traceId);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).doesNotContain(canary);
+            assertThat(event.getMDCPropertyMap().toString()).doesNotContain(canary);
+        } finally {
+            MDC.clear();
+            eventLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 }

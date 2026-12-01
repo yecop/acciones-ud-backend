@@ -4,6 +4,8 @@ import co.edu.udistrital.accionesud.ordenes.application.port.in.ReconciliarOrden
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
 
 /**
  * Cierra la ventana entre «persistir» y «guardar»: solo consulta por {@code client_order_id}, nunca
@@ -22,11 +24,15 @@ public class ReconciliacionOrdenesScheduler {
     @Scheduled(fixedDelayString = "${accionesud.integraciones.alpaca-ordenes.reconciliacion.intervalo-ms:30000}",
             initialDelayString = "${accionesud.integraciones.alpaca-ordenes.reconciliacion.intervalo-ms:30000}")
     public void reconciliar() {
-        try {
-            casoDeUso.reconciliar();
-        } catch (RuntimeException e) {
-            // Un fallo del proveedor no debe detener el scheduler: se reintenta en el próximo ciclo.
-            log.warn("Reconciliación de órdenes Alpaca no completada: {}", e.getMessage());
+        try (ProcessTrace ignored = ProcessTrace.begin()) {
+            try {
+                casoDeUso.reconciliar();
+                ObservabilityEvents.processCompleted("reconciliar_ordenes_alpaca");
+            } catch (RuntimeException e) {
+                // Un fallo del proveedor no debe detener el scheduler: se reintenta en el próximo ciclo.
+                ObservabilityEvents.processFailure("reconciliar_ordenes_alpaca", ObservabilityEvents.outcome(e));
+                log.warn("Reconciliación de órdenes Alpaca no completada");
+            }
         }
     }
 }
