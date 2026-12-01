@@ -48,7 +48,8 @@ public class AuthBeanConfiguration {
                 properties.getMfa().getMaxReenvios(),
                 Duration.ofSeconds(properties.getJwt().getRefreshTtlSegundos()),
                 properties.getLogin().getMaxFallos(),
-                Duration.ofSeconds(properties.getLogin().getVentanaSegundos()));
+                Duration.ofSeconds(properties.getLogin().getVentanaSegundos()),
+                properties.getLogin().getMaxFallosCuenta());
         String contrasenaFicticiaHash = passwordEncoder.encode(UUID.randomUUID().toString());
 
         return new ServicioAutenticacion(

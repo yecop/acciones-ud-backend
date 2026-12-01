@@ -121,11 +121,12 @@ public class AuthController {
                 request.getHeader("User-Agent"));
     }
 
+    /**
+     * IP de la conexión. No se lee X-Forwarded-For directamente porque el cliente lo controla y
+     * saltaría el límite de intentos; detrás de un proxy, Tomcat la resuelve con
+     * {@code server.forward-headers-strategy=native} confiando solo en proxies internos.
+     */
     private String ip(HttpServletRequest request) {
-        String reenviada = request.getHeader("X-Forwarded-For");
-        if (reenviada != null && !reenviada.isBlank()) {
-            return reenviada.split(",")[0].trim();
-        }
         return request.getRemoteAddr();
     }
 }

@@ -88,7 +88,7 @@ class ServicioAutenticacionTest {
     void configurar() {
         PoliticaAutenticacion politica = new PoliticaAutenticacion(
                 Duration.ofMinutes(5), 5, Duration.ofMinutes(15), Duration.ofSeconds(60),
-                3, Duration.ofDays(7), 5, Duration.ofMinutes(15));
+                3, Duration.ofDays(7), 5, Duration.ofMinutes(15), 20);
         servicio = new ServicioAutenticacion(
                 usuarios, desafios, refreshTokens, notificador, generadorCodigo, generadorToken,
                 hasheador, verificadorContrasena, tokenJwt, reloj, auditoria, politica,
@@ -145,6 +145,18 @@ class ServicioAutenticacionTest {
     @Test
     void loginBloqueaCuandoSuperaElLimiteDeFallos() {
         when(auditoria.contarFallosLogin(eq(CORREO), eq("127.0.0.1"), any())).thenReturn(5);
+
+        assertThatThrownBy(() -> servicio.iniciarSesion(CORREO, CLAVE, contexto()))
+                .isInstanceOf(DemasiadasSolicitudesException.class);
+
+        verify(verificadorContrasena, never()).coincide(anyString(), anyString());
+        verify(desafios, never()).guardar(any());
+    }
+
+    @Test
+    void loginBloqueaLaCuentaAunqueLosFallosVenganDeMuchasIps() {
+        when(auditoria.contarFallosLogin(eq(CORREO), eq("127.0.0.1"), any())).thenReturn(0);
+        when(auditoria.contarFallosLogin(eq(CORREO), eq(""), any())).thenReturn(20);
 
         assertThatThrownBy(() -> servicio.iniciarSesion(CORREO, CLAVE, contexto()))
                 .isInstanceOf(DemasiadasSolicitudesException.class);

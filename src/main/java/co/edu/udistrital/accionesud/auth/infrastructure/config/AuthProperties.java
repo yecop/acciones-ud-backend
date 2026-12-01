@@ -197,6 +197,16 @@ public class AuthProperties {
     public static class Login {
         private int maxFallos = 5;
         private long ventanaSegundos = 900;
+        /** Fallos de una misma cuenta desde cualquier IP: frena ataques distribuidos. */
+        private int maxFallosCuenta = 20;
+
+        public int getMaxFallosCuenta() {
+            return maxFallosCuenta;
+        }
+
+        public void setMaxFallosCuenta(int maxFallosCuenta) {
+            this.maxFallosCuenta = maxFallosCuenta;
+        }
 
         public int getMaxFallos() {
             return maxFallos;
