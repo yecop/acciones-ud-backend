@@ -18,6 +18,9 @@ public abstract class PostgresIntegrationSupport {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
+        // Each distinct Spring test context keeps its own pool cached until the suite ends.
+        // Avoid eagerly opening the default ten idle connections in every cached pool.
+        registry.add("spring.datasource.hikari.minimum-idle", () -> 0);
     }
 
     private static final class Contenedor {

@@ -7,4 +7,9 @@ import java.util.Optional;
 public interface ParametrosPort {
 
     Optional<BigDecimal> obtenerDecimal(String clave);
+
+    /** Descarta la caché para que el próximo acceso lea el valor vigente (SCRUM-48). */
+    default void invalidar() {
+        // Sin caché no hay nada que invalidar.
+    }
 }

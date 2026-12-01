@@ -27,6 +27,7 @@ import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesPorMercadoAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.AvisoCambioParametrosTrasCommitAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.mercado.PrecioSimulacionAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
@@ -37,6 +38,7 @@ import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persisten
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.PosicionDisponibleJdbcAdapter;
 import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.AvisoCambioParametrosPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.PublicadorEventosPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
 import org.springframework.beans.factory.ObjectProvider;
@@ -68,6 +70,12 @@ public class OrdenesBeansConfig {
         JdbcTemplate jdbc = plantillas.getIfUnique();
         return jdbc == null ? new ParametrosSistemaMemoriaAdapter()
                 : new ParametrosSistemaJdbcAdapter(jdbc, Clock.systemUTC(), Duration.ofSeconds(30));
+    }
+
+    /** Conecta la administración de parámetros con la caché de {@link ParametrosPort} (SCRUM-48). */
+    @Bean
+    public AvisoCambioParametrosPort avisoCambioParametros(ParametrosPort parametros) {
+        return new AvisoCambioParametrosTrasCommitAdapter(parametros);
     }
 
     @Bean
