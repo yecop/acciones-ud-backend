@@ -64,6 +64,7 @@ jobs:
               "ServiciosPerifericosCaidosPostgresIntegrationTest",
               "AlpacaCaidoPostgresIntegrationTest",
               "CargaPostgresIntegrationTest",
+              "PropuestasPostgresIntegrationTest",
               "CanalCorreoMailpitIntegrationTest",
               "ComisionLiquidacionPostgresIntegrationTest",
               "EjecucionInternacionalPostgresIntegrationTest",
