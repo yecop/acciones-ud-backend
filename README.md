@@ -100,13 +100,14 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son catorce. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son dieciocho. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
 `NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
 `ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest`,
-`PropuestasPostgresIntegrationTest`, `SeguimientoPostgresIntegrationTest` y
-`OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`PropuestasPostgresIntegrationTest`, `SeguimientoPostgresIntegrationTest`, `OrdenesJdbcAdapterIntegrationTest` y las
+de SCRUM-58 (`SeguridadEndpointsPostgresIntegrationTest`, `ServiciosPerifericosCaidosPostgresIntegrationTest`,
+`AlpacaCaidoPostgresIntegrationTest` y `CargaPostgresIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -623,6 +624,13 @@ Rutas publicas:
 
 El resto requiere `Authorization: Bearer <accessToken>`. La ruta
 `/api/v1/admin/**` requiere rol `ADMIN`.
+
+El login limita los intentos fallidos por correo e IP (`AUTH_LOGIN_MAX_FALLOS`, 5) y por cuenta desde
+cualquier IP (`AUTH_LOGIN_MAX_FALLOS_CUENTA`, 20) en la misma ventana. La IP es la de la conexión: no se
+lee `X-Forwarded-For` directamente; en `staging` y `prod` Tomcat la resuelve con
+`server.forward-headers-strategy=native`, que solo acepta ese header de proxies internos. Las pruebas de
+seguridad, resiliencia y carga de SCRUM-58 y sus resultados están en
+`docs/pruebas/SCRUM-58-carga-seguridad-resiliencia.md`.
 
 En el perfil `dev` se crea el usuario demo
 `inversionista@accionesud.local` con clave `Clave123!` (configurable con

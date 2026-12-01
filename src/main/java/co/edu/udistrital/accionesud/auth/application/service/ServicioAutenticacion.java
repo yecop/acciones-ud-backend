@@ -103,6 +103,14 @@ public class ServicioAutenticacion implements
                     "límite de intentos de login", contexto, ahora);
             throw new DemasiadasSolicitudesException(politica.loginVentana().toSeconds());
         }
+        // Sin filtrar por IP: un ataque repartido entre muchas IPs también se detiene.
+        int fallosCuenta = auditoria.contarFallosLogin(
+                correoNormalizado, "", ahora.minus(politica.loginVentana()));
+        if (fallosCuenta >= politica.loginMaxFallosCuenta()) {
+            registrar(null, correoNormalizado, TipoIntento.LOGIN, ResultadoIntento.LIMITADO,
+                    "límite de intentos de login de la cuenta", contexto, ahora);
+            throw new DemasiadasSolicitudesException(politica.loginVentana().toSeconds());
+        }
 
         Optional<Usuario> usuarioOpt = usuarios.buscarPorCorreo(correoNormalizado);
         String hash = usuarioOpt.map(Usuario::contrasenaHash).orElse(contrasenaFicticiaHash);
