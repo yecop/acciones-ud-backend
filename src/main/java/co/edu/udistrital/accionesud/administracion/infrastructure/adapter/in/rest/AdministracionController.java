@@ -10,6 +10,7 @@ import co.edu.udistrital.accionesud.administracion.application.port.in.Administr
 import co.edu.udistrital.accionesud.administracion.domain.model.CertificacionComisionista;
 import co.edu.udistrital.accionesud.administracion.domain.model.ParametroSistema;
 import co.edu.udistrital.accionesud.administracion.domain.model.Rol;
+import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministradoResumen;
 import co.edu.udistrital.accionesud.administracion.infrastructure.adapter.in.rest.dto.CertificacionComisionistaRequest;
 import co.edu.udistrital.accionesud.administracion.infrastructure.adapter.in.rest.dto.ParametroSistemaRequest;
 import co.edu.udistrital.accionesud.administracion.infrastructure.adapter.in.rest.dto.RolUsuarioRequest;
@@ -58,6 +59,13 @@ public class AdministracionController {
     @Operation(summary = "Lista el catálogo de roles")
     public ResponseEntity<List<Rol>> listarRoles() {
         return ResponseEntity.ok(roles.listarRoles());
+    }
+
+    @GetMapping("/usuarios")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Lista usuarios con su rol y certificación vigente")
+    public ResponseEntity<List<UsuarioAdministradoResumen>> listarUsuarios() {
+        return ResponseEntity.ok(roles.listarUsuarios());
     }
 
     @PutMapping("/usuarios/{usuarioId}/rol")

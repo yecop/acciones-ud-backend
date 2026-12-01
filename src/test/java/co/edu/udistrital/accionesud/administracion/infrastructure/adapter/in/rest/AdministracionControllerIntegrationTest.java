@@ -1,6 +1,7 @@
 package co.edu.udistrital.accionesud.administracion.infrastructure.adapter.in.rest;
 
 import co.edu.udistrital.accionesud.administracion.infrastructure.adapter.out.persistence.AdministracionEnMemoriaAdapter;
+import co.edu.udistrital.accionesud.administracion.domain.model.CertificacionComisionista;
 import co.edu.udistrital.accionesud.administracion.domain.port.out.AdministracionRepositoryPort;
 import co.edu.udistrital.accionesud.auth.infrastructure.config.AuthProperties;
 import co.edu.udistrital.accionesud.shared.application.port.out.RegistroAuditoriaPort;
@@ -22,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -57,6 +59,25 @@ class AdministracionControllerIntegrationTest {
     @Test
     void administracionUsaAdaptadorEnMemoria() {
         assertThat(repositorio).isInstanceOf(AdministracionEnMemoriaAdapter.class);
+    }
+
+    @Test
+    void listadoUsuariosIndicaCertificacionVigenteYNombre() throws Exception {
+        UUID comisionista = UUID.randomUUID();
+        LocalDate hoy = LocalDate.now();
+        enMemoria().registrarUsuario(comisionista, "Ana Pérez", "COMISIONISTA", "ACTIVO");
+        enMemoria().guardarCertificacion(new CertificacionComisionista(comisionista,
+                "LIC-LISTADO-" + comisionista, "AMV", hoy.minusDays(1), hoy.plusDays(1), true));
+
+        mockMvc.perform(get("/api/v1/admin/usuarios")
+                        .header("Authorization", "Bearer " + token("ADMIN", UUID.randomUUID())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id=='" + comisionista + "')].nombre")
+                        .value(org.hamcrest.Matchers.contains("Ana Pérez")))
+                .andExpect(jsonPath("$[?(@.id=='" + comisionista + "')].rol")
+                        .value(org.hamcrest.Matchers.contains("COMISIONISTA")))
+                .andExpect(jsonPath("$[?(@.id=='" + comisionista + "')].certificado")
+                        .value(org.hamcrest.Matchers.contains(true)));
     }
 
     @Test
@@ -253,6 +274,7 @@ class AdministracionControllerIntegrationTest {
     private List<MockHttpServletRequestBuilder> peticiones(UUID usuario) {
         return List.of(
                 get(ROLES),
+                get("/api/v1/admin/usuarios"),
                 put("/api/v1/admin/usuarios/" + usuario + "/rol")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rol\":\"INVERSIONISTA\"}"),

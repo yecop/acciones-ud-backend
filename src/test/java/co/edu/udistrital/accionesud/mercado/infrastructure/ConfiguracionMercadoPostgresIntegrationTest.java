@@ -29,6 +29,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -263,6 +264,36 @@ class ConfiguracionMercadoPostgresIntegrationTest extends PostgresSpringSupport 
     }
 
     @Test
+    void listadoRestriccionesIncluyeActivasEInactivasParaAdminYLegal() throws Exception {
+        String activa = darDeAltaRestriccion("NYSE", "Restricción activa para listado");
+        String inactiva = darDeAltaRestriccion("LSE", "Restricción inactiva para listado");
+        mockMvc.perform(delete(BASE + "/LSE/restricciones/" + inactiva)
+                        .header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk());
+
+        String respuestaLegal = mockMvc.perform(get("/api/v1/restricciones")
+                        .header("Authorization", "Bearer " + token("LEGAL")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        JsonNode restricciones = objectMapper.readTree(respuestaLegal);
+        JsonNode activaJson = restriccionEn(restricciones, activa);
+        JsonNode inactivaJson = restriccionEn(restricciones, inactiva);
+        assertThat(activaJson.path("mercado").asText()).isEqualTo("NYSE");
+        assertThat(activaJson.path("motivo").asText()).isEqualTo("Restricción activa para listado");
+        assertThat(activaJson.path("activa").asBoolean()).isTrue();
+        assertThat(inactivaJson.path("mercado").asText()).isEqualTo("LSE");
+        assertThat(inactivaJson.path("activa").asBoolean()).isFalse();
+
+        mockMvc.perform(get("/api/v1/restricciones")
+                        .header("Authorization", "Bearer " + token("ADMIN")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/restricciones")
+                        .header("Authorization", "Bearer " + token("INVERSIONISTA")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
+    }
+
+    @Test
     void bajaInexistenteDevuelve404YNoAudita() throws Exception {
         mockMvc.perform(delete(BASE + "/NYSE/restricciones/" + UUID.randomUUID())
                         .header("Authorization", "Bearer " + token())
@@ -351,7 +382,7 @@ class ConfiguracionMercadoPostgresIntegrationTest extends PostgresSpringSupport 
                                 """.formatted(motivo,
                                 INSTANTE_FIJO.minusSeconds(3600), INSTANTE_FIJO.plusSeconds(3600))))
                 .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonNode json = objectMapper.readTree(respuesta);
         String id = json.path("entidadId").asText();
         restriccionesCreadas.add(UUID.fromString(id));
@@ -359,15 +390,28 @@ class ConfiguracionMercadoPostgresIntegrationTest extends PostgresSpringSupport 
     }
 
     private String token() {
+        return token("ADMIN");
+    }
+
+    private String token(String rol) {
         Instant ahora = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(authProperties.getJwt().getEmisor())
                 .subject(actor.toString())
                 .issuedAt(ahora.minusSeconds(10))
                 .expiresAt(ahora.plusSeconds(900))
-                .claim("rol", "ADMIN")
+                .claim("rol", rol)
                 .build();
         return jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+    }
+
+    private static JsonNode restriccionEn(JsonNode restricciones, String id) {
+        for (JsonNode restriccion : restricciones) {
+            if (id.equals(restriccion.path("id").asText())) {
+                return restriccion;
+            }
+        }
+        throw new AssertionError("No se encontró la restricción " + id + " en la respuesta");
     }
 }

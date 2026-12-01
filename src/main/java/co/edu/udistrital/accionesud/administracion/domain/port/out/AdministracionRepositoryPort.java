@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.administracion.domain.model.CertificacionCom
 import co.edu.udistrital.accionesud.administracion.domain.model.ParametroSistema;
 import co.edu.udistrital.accionesud.administracion.domain.model.Rol;
 import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministrado;
+import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministradoResumen;
 
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +19,8 @@ import java.util.UUID;
 public interface AdministracionRepositoryPort {
 
     List<Rol> listarRoles();
+
+    List<UsuarioAdministradoResumen> listarUsuarios();
 
     Optional<Rol> buscarRol(String nombre);
 

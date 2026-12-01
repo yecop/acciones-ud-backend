@@ -5,10 +5,12 @@ import co.edu.udistrital.accionesud.administracion.domain.model.CertificacionCom
 import co.edu.udistrital.accionesud.administracion.domain.model.ParametroSistema;
 import co.edu.udistrital.accionesud.administracion.domain.model.Rol;
 import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministrado;
+import co.edu.udistrital.accionesud.administracion.domain.model.UsuarioAdministradoResumen;
 import co.edu.udistrital.accionesud.administracion.domain.port.out.AdministracionRepositoryPort;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +33,7 @@ public class AdministracionEnMemoriaAdapter implements AdministracionRepositoryP
 
     private final Map<Short, Rol> roles = new LinkedHashMap<>();
     private final Map<UUID, UsuarioAdministrado> usuarios = new ConcurrentHashMap<>();
+    private final Map<UUID, String> nombres = new ConcurrentHashMap<>();
     private final Map<UUID, CertificacionComisionista> comisionistas = new ConcurrentHashMap<>();
     private final Map<String, ParametroSistema> parametros = new LinkedHashMap<>();
 
@@ -59,12 +62,19 @@ public class AdministracionEnMemoriaAdapter implements AdministracionRepositoryP
 
     /** Alta de usuario usada por las pruebas de integración del perfil {@code test}. */
     public void registrarUsuario(UUID id, String rol, String estado) {
+        registrarUsuario(id, "Usuario " + id, rol, estado);
+    }
+
+    /** Alta de usuario con nombre para pruebas del listado administrativo. */
+    public void registrarUsuario(UUID id, String nombre, String rol, String estado) {
         usuarios.put(id, new UsuarioAdministrado(id, rol, estado));
+        nombres.put(id, nombre == null ? "" : nombre);
     }
 
     /** Restablece roles, usuarios, certificaciones y parámetros a las semillas (aislamiento de tests). */
     public void limpiar() {
         usuarios.clear();
+        nombres.clear();
         comisionistas.clear();
         parametros.clear();
         registrarParametro("comision.porcentaje", "2.00",
@@ -78,6 +88,22 @@ public class AdministracionEnMemoriaAdapter implements AdministracionRepositoryP
     @Override
     public List<Rol> listarRoles() {
         return roles.values().stream().sorted(Comparator.comparing(Rol::id)).toList();
+    }
+
+    @Override
+    public List<UsuarioAdministradoResumen> listarUsuarios() {
+        LocalDate hoy = LocalDate.now();
+        return usuarios.values().stream()
+                .map(usuario -> {
+                    CertificacionComisionista certificacion = comisionistas.get(usuario.id());
+                    boolean certificado = usuario.tieneRol("COMISIONISTA")
+                            && certificacion != null && certificacion.habilitadoEn(hoy);
+                    return new UsuarioAdministradoResumen(usuario.id(), nombres.get(usuario.id()),
+                            usuario.rol(), certificado);
+                })
+                .sorted(Comparator.comparing(UsuarioAdministradoResumen::nombre, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(UsuarioAdministradoResumen::id))
+                .toList();
     }
 
     @Override

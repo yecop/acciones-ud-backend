@@ -133,11 +133,13 @@ para validar `clean verify` en CI.
 | POST | `/api/v1/auth/logout` | revoca la sesión autenticada |
 | POST | `/api/v1/admin/altas/reintentar` | reintenta altas pendientes (rol ADMIN) |
 | GET | `/api/v1/admin/roles` | catálogo de roles (rol ADMIN) |
+| GET | `/api/v1/admin/usuarios` | lista usuarios con rol y certificación vigente (rol ADMIN) |
 | PUT | `/api/v1/admin/usuarios/{id}/rol` | asigna un rol del catálogo a un usuario (rol ADMIN) |
 | GET | `/api/v1/admin/comisionistas` | certificaciones de comisionistas (rol ADMIN) |
 | PUT | `/api/v1/admin/comisionistas/{id}/certificacion` | aprueba o actualiza una certificación (rol ADMIN) |
 | GET | `/api/v1/admin/parametros` | parámetros de negocio (rol ADMIN) |
 | PUT | `/api/v1/admin/parametros/{clave}` | actualiza un parámetro de negocio (rol ADMIN) |
+| GET | `/api/v1/restricciones` | lista restricciones activas e inactivas (roles ADMIN y LEGAL) |
 | POST | `/api/v1/ordenes` | crea orden MARKET o LIMIT; reserva efectivo o acciones (roles INVERSIONISTA y COMISIONISTA) |
 | POST | `/api/v1/ordenes/simulacion` | estima total, comisión y fondos; no crea órdenes ni reserva saldo |
 | GET | `/api/v1/ordenes` | consulta órdenes con filtros y paginación del inversionista autenticado o cliente autorizado |

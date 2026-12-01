@@ -1,11 +1,14 @@
 package co.edu.udistrital.accionesud.mercado.infrastructure.config;
 
+import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarRestriccionesUseCase;
 import co.edu.udistrital.accionesud.mercado.application.port.in.GestionarConfiguracionMercadoUseCase;
+import co.edu.udistrital.accionesud.mercado.application.service.ConsultarRestriccionesService;
 import co.edu.udistrital.accionesud.mercado.application.service.ConfiguracionMercadoService;
 import co.edu.udistrital.accionesud.mercado.application.service.MercadoService;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.ConfiguracionMercadoRepositoryPort;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.MercadoCatalogoPort;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.ProveedorDatosMercadoPort;
+import co.edu.udistrital.accionesud.mercado.domain.port.out.RestriccionesMercadoRepositoryPort;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.RelojPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.service.RegistradorAuditoria;
@@ -39,5 +42,11 @@ public class MercadoBeansConfig {
             TransaccionPort transaccion,
             RegistradorAuditoria auditoria) {
         return new ConfiguracionMercadoService(catalogo, repositorio, transaccion, auditoria);
+    }
+
+    @Bean
+    public ConsultarRestriccionesUseCase consultarRestricciones(
+            RestriccionesMercadoRepositoryPort repositorio) {
+        return new ConsultarRestriccionesService(repositorio);
     }
 }
