@@ -11,7 +11,8 @@ public record PoliticaAutenticacion(
         int maxReenvios,
         Duration refreshExpiracion,
         int loginMaxFallos,
-        Duration loginVentana) {
+        Duration loginVentana,
+        int loginMaxFallosCuenta) {
 
     public PoliticaAutenticacion {
         Objects.requireNonNull(mfaExpiracion, "mfaExpiracion");

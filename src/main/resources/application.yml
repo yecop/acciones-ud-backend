@@ -135,6 +135,8 @@ accionesud:
     login:
       max-fallos: ${AUTH_LOGIN_MAX_FALLOS:5}
       ventana-segundos: ${AUTH_LOGIN_VENTANA_SEGUNDOS:900}
+      # Fallos de una cuenta desde cualquier IP en la misma ventana (ataque distribuido).
+      max-fallos-cuenta: ${AUTH_LOGIN_MAX_FALLOS_CUENTA:20}
     alpaca:
       base-url: ${ALPACA_BROKER_BASE_URL:https://broker-api.sandbox.alpaca.markets}
       api-key: ${ALPACA_BROKER_API_KEY:}
