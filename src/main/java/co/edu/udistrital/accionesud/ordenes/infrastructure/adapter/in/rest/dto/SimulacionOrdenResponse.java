@@ -17,6 +17,7 @@ public record SimulacionOrdenResponse(String ticker,
                                      String totalADescontar,
                                      boolean fondosSuficientes,
                                      boolean mercadoAbierto,
+                                     String zonaHoraria,
                                      Instant proximaApertura,
                                      Instant actualizadoEn,
                                      boolean desactualizada,
@@ -32,7 +33,7 @@ public record SimulacionOrdenResponse(String ticker,
                 simulacion.precioEstimado().setScale(4, RoundingMode.HALF_UP).toPlainString(),
                 MoneyFormatter.format(comisionCalculada.totalTransaccion()),
                 ComisionResponse.desde(comisionCalculada), MoneyFormatter.format(comisionCalculada.neto()),
-                simulacion.fondosSuficientes(), precio.mercadoAbierto(), precio.proximaApertura(),
+                simulacion.fondosSuficientes(), precio.mercadoAbierto(), precio.zonaHoraria(), precio.proximaApertura(),
                 precio.actualizadoEn(), precio.desactualizada(), advertencia);
     }
 }

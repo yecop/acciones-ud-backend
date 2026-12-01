@@ -31,6 +31,7 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
     private static JdbcTemplate jdbc;
     private static TransactionTemplate transaccion;
     private static OrdenesJdbcAdapter adapter;
+    private static OrdenProgramadaJdbcAdapter programadas;
     private UUID usuarioId;
     private UUID cuentaId;
     private int accionId;
@@ -42,6 +43,7 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
         jdbc = new JdbcTemplate(fuente);
         transaccion = new TransactionTemplate(new DataSourceTransactionManager(fuente));
         adapter = new OrdenesJdbcAdapter(jdbc);
+        programadas = new OrdenProgramadaJdbcAdapter(jdbc);
     }
 
     @BeforeEach
@@ -86,14 +88,63 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
     @Test
     void persisteLaAperturaProgramadaCuandoLaOrdenSeEncola() {
         Instant apertura = Instant.parse("2026-12-01T14:30:00Z");
-        transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", LadoOrden.COMPRA,
+        var creada = transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", LadoOrden.COMPRA,
                 TipoOrden.MARKET, 1, null, null, new BigDecimal("100.00"), new BigDecimal("100.00"),
                 Instant.parse("2026-11-30T20:00:00Z"), "orden-encolada", "huella-encolada",
                 "trace-prueba", null, true, apertura));
+        assertEquals(apertura, creada.programadaPara());
+        assertEquals("America/New_York", creada.zonaHoraria());
+        assertEquals(java.time.ZonedDateTime.ofInstant(apertura, java.time.ZoneId.of("America/New_York")),
+                co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.rest.dto.OrdenCreadaResponse
+                        .desde(creada).programadaParaLocal());
         assertEquals(Boolean.TRUE, jdbc.queryForObject("SELECT encolada FROM orden WHERE cuenta_id=?",
                 Boolean.class, cuentaId));
         assertEquals(apertura, jdbc.queryForObject("SELECT programada_para FROM orden WHERE cuenta_id=?",
                 java.time.OffsetDateTime.class, cuentaId).toInstant());
+    }
+
+    @Test
+    void reclamoConcurrenteDeOrdenProgramadaEsAtomicoYDejaTrazabilidad() throws Exception {
+        Instant apertura = Instant.parse("2026-12-01T14:30:00Z");
+        var creada = transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL",
+                LadoOrden.COMPRA, TipoOrden.MARKET, 1, null, null, new BigDecimal("100.00"),
+                new BigDecimal("100.00"), Instant.parse("2026-11-30T20:00:00Z"),
+                "orden-programada-claim", "huella-programada-claim", "trace-programada", null,
+                true, apertura));
+        Instant marcaDespacho = apertura.plusSeconds(30);
+        Instant reclamarDespuesDe = marcaDespacho.minusSeconds(120);
+        var programada = programadas.listarPendientes().stream()
+                .filter(orden -> orden.id().equals(creada.id())).findFirst().orElseThrow();
+
+        CountDownLatch inicio = new CountDownLatch(1);
+        var ejecutor = Executors.newFixedThreadPool(2);
+        boolean primerReclamo;
+        boolean segundoReclamo;
+        try {
+            Callable<Boolean> reclamo = () -> {
+                inicio.await();
+                return transaccion.execute(status -> programadas.reclamar(
+                        creada.id(), programada.programadaPara(), reclamarDespuesDe,
+                        marcaDespacho, "trace-programada"));
+            };
+            var uno = ejecutor.submit(reclamo);
+            var dos = ejecutor.submit(reclamo);
+            inicio.countDown();
+            primerReclamo = uno.get(10, TimeUnit.SECONDS);
+            segundoReclamo = dos.get(10, TimeUnit.SECONDS);
+        } finally {
+            ejecutor.shutdownNow();
+        }
+        assertTrue(primerReclamo ^ segundoReclamo);
+        assertEquals(Boolean.TRUE, transaccion.execute(status -> programadas.completar(
+                creada.id(), marcaDespacho, 11, "trace-programada")));
+
+        assertEquals(Boolean.FALSE, jdbc.queryForObject("SELECT encolada FROM orden WHERE id=?",
+                Boolean.class, creada.id()));
+        assertEquals(Integer.valueOf(11), jdbc.queryForObject("SELECT estado_orden_id FROM orden WHERE id=?",
+                Integer.class, creada.id()));
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?",
+                Integer.class, creada.id()));
     }
 
     @Test

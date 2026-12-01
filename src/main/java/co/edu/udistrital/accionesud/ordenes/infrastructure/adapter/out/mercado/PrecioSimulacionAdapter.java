@@ -39,6 +39,6 @@ public class PrecioSimulacionAdapter implements PrecioSimulacionPort {
                 cotizacion == null ? null : cotizacion.cotizacion().actualizadoEn(),
                 cotizacion != null && cotizacion.desactualizada(), advertencia == null ? null : advertencia.codigo(),
                 advertencia == null ? null : advertencia.mensaje(), estado.abierto(),
-                estado.proximaApertura().orElse(null));
+                estado.proximaApertura().orElse(null), estado.horaConsulta().getZone().getId());
     }
 }

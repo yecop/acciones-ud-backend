@@ -4,10 +4,13 @@ import co.edu.udistrital.accionesud.cuenta.application.port.in.ConsultarSaldoUse
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarAccionesUseCase;
 import co.edu.udistrital.accionesud.mercado.application.port.in.ConsultarEstadoMercadoUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.EnviarOrdenAlpacaUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.in.ProcesarOrdenesProgramadasUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.LiquidarComisionUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.SimularOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.CrearOrdenUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenProgramadaPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ComisionLiquidacionRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.EjecucionInternacionalRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ParametrosPort;
@@ -15,10 +18,13 @@ import co.edu.udistrital.accionesud.ordenes.application.port.out.PosicionDisponi
 import co.edu.udistrital.accionesud.ordenes.application.port.out.PrecioSimulacionPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.ProveedorEjecucionesSimuladasPort;
 import co.edu.udistrital.accionesud.ordenes.application.service.EjecutarOrdenInternacionalService;
+import co.edu.udistrital.accionesud.ordenes.application.service.ProcesarOrdenesProgramadasService;
 import co.edu.udistrital.accionesud.ordenes.application.service.LiquidarComisionService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SimularOrdenService;
 import co.edu.udistrital.accionesud.ordenes.application.service.CrearOrdenService;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesJdbcAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenProgramadaJdbcAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenProgramadaEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenesEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort;
@@ -26,6 +32,7 @@ import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesPorMercadoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.AvisoCambioParametrosTrasCommitAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.scheduler.OrdenesProgramadasScheduler;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.mercado.PrecioSimulacionAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
@@ -95,6 +102,30 @@ public class OrdenesBeansConfig {
     public OrdenesPort ordenesPort(ObjectProvider<JdbcTemplate> plantillas) {
         JdbcTemplate jdbc = plantillas.getIfUnique();
         return jdbc == null ? new OrdenesEnMemoriaAdapter() : new OrdenesJdbcAdapter(jdbc);
+    }
+
+    @Bean
+    public OrdenProgramadaPort ordenProgramadaPort(ObjectProvider<JdbcTemplate> plantillas) {
+        JdbcTemplate jdbc = plantillas.getIfUnique();
+        return jdbc == null ? new OrdenProgramadaEnMemoriaAdapter() : new OrdenProgramadaJdbcAdapter(jdbc);
+    }
+
+    @Bean
+    public ProcesarOrdenesProgramadasUseCase procesarOrdenesProgramadasUseCase(
+            OrdenProgramadaPort ordenes, ConsultarEstadoMercadoUseCase mercados,
+            ObjectProvider<EnviarOrdenAlpacaUseCase> alpaca,
+            ObjectProvider<EjecutarOrdenInternacionalUseCase> internacional,
+            ObjectProvider<BrokerOrdenesPort> broker,
+            TransaccionPort transaccion, ObjectProvider<Clock> reloj) {
+        return new ProcesarOrdenesProgramadasService(ordenes, mercados, alpaca.getIfAvailable(),
+                internacional.getIfAvailable(), broker.getIfAvailable(), transaccion,
+                reloj.getIfAvailable(Clock::systemUTC));
+    }
+
+    @Bean
+    public OrdenesProgramadasScheduler ordenesProgramadasScheduler(
+            ProcesarOrdenesProgramadasUseCase casoDeUso) {
+        return new OrdenesProgramadasScheduler(casoDeUso);
     }
 
     @Bean

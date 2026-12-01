@@ -26,7 +26,8 @@ public class OrdenesEnMemoriaAdapter implements OrdenesPort {
         if (entrada == null) return Optional.empty();
         if (!entrada.hash().equals(hash)) throw new ConflictoIdempotenciaException();
         OrdenCreada o = entrada.orden();
-        return Optional.of(new OrdenCreada(o.id(), o.estado(), o.creadaEn(), true));
+        return Optional.of(new OrdenCreada(o.id(), o.estado(), o.creadaEn(), true,
+                o.programadaPara(), o.zonaHoraria()));
     }
 
     @Override
@@ -37,7 +38,8 @@ public class OrdenesEnMemoriaAdapter implements OrdenesPort {
             Instant programadaPara) {
         Optional<OrdenCreada> previa = buscarPorClave(inversionistaId, clave, hash);
         if (previa.isPresent()) return previa.get();
-        OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
+        OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false,
+                encolada ? programadaPara : null, null);
         ordenes.put(inversionistaId + ":" + clave, new Entrada(hash, creada));
         return creada;
     }

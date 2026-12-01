@@ -30,14 +30,20 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
                 (rs, i) -> rs.getObject(1, UUID.class), inversionistaId).stream().findFirst()
                 .orElseThrow(CuentaNoEncontradaException::new);
         return jdbc.query("""
-                SELECT o.id, o.hash_solicitud, o.creada_en, e.nombre AS estado
+                SELECT o.id, o.hash_solicitud, o.creada_en, e.nombre AS estado,
+                       o.programada_para, m.zona_horaria
                 FROM orden o JOIN estado_orden e ON e.id=o.estado_orden_id
+                JOIN accion a ON a.id=o.accion_id JOIN mercado m ON m.id=a.mercado_id
                 WHERE o.cuenta_id=? AND o.clave_idempotencia=?
                 """, (rs, i) -> new Object[] { rs.getObject("id", UUID.class), rs.getString("hash_solicitud"),
-                        rs.getTimestamp("creada_en").toInstant(), rs.getString("estado") }, cuentaId, claveIdempotencia).stream()
+                        rs.getTimestamp("creada_en").toInstant(), rs.getString("estado"),
+                        rs.getTimestamp("programada_para") == null ? null
+                                : rs.getTimestamp("programada_para").toInstant(), rs.getString("zona_horaria") },
+                cuentaId, claveIdempotencia).stream()
                 .map(row -> {
                     if (!Objects.equals(row[1], hashSolicitud)) throw new ConflictoIdempotenciaException();
-                    return new OrdenCreada((UUID) row[0], (String) row[3], (Instant) row[2], true);
+                    return new OrdenCreada((UUID) row[0], (String) row[3], (Instant) row[2], true,
+                            (Instant) row[4], (String) row[5]);
                 }).findFirst();
     }
 
@@ -52,22 +58,32 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
                 .orElseThrow(CuentaNoEncontradaException::new);
 
         var existente = jdbc.query("""
-                SELECT o.id, o.hash_solicitud, o.creada_en, e.nombre AS estado
+                SELECT o.id, o.hash_solicitud, o.creada_en, e.nombre AS estado,
+                       o.programada_para, m.zona_horaria
                 FROM orden o JOIN estado_orden e ON e.id=o.estado_orden_id
+                JOIN accion a ON a.id=o.accion_id JOIN mercado m ON m.id=a.mercado_id
                 WHERE o.cuenta_id=? AND o.clave_idempotencia=?
                 """, (rs, i) -> new Object[] { rs.getObject("id", UUID.class), rs.getString("hash_solicitud"),
-                        rs.getTimestamp("creada_en").toInstant(), rs.getString("estado") }, cuentaId, claveIdempotencia)
+                        rs.getTimestamp("creada_en").toInstant(), rs.getString("estado"),
+                        rs.getTimestamp("programada_para") == null ? null
+                                : rs.getTimestamp("programada_para").toInstant(), rs.getString("zona_horaria") },
+                cuentaId, claveIdempotencia)
                 .stream().findFirst();
         if (existente.isPresent()) {
             String hashExistente = (String) existente.get()[1];
             if (!Objects.equals(hashExistente, hashSolicitud)) throw new ConflictoIdempotenciaException();
             return new OrdenCreada((UUID) existente.get()[0], (String) existente.get()[3],
-                    (Instant) existente.get()[2], true);
+                    (Instant) existente.get()[2], true, (Instant) existente.get()[4],
+                    (String) existente.get()[5]);
         }
 
-        Integer accionId = jdbc.query("SELECT id FROM accion WHERE upper(ticker)=upper(?)",
-                (rs, i) -> rs.getInt(1), ticker).stream().findFirst()
+        AccionRef accion = jdbc.query("""
+                SELECT a.id, m.zona_horaria FROM accion a JOIN mercado m ON m.id=a.mercado_id
+                WHERE upper(a.ticker)=upper(?)
+                """, (rs, i) -> new AccionRef(rs.getInt("id"), rs.getString("zona_horaria")), ticker)
+                .stream().findFirst()
                 .orElseThrow(() -> new AccionNoEncontradaException(ticker));
+        Integer accionId = accion.id();
         Instant ahora = Instant.now();
         UUID ordenId = UUID.randomUUID();
         BigDecimal referencia = precioReferencia;
@@ -94,7 +110,8 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
         } catch (DuplicateKeyException e) {
             throw new ConflictoIdempotenciaException();
         }
-        return new OrdenCreada(ordenId, "PENDIENTE", ahora, false);
+        return new OrdenCreada(ordenId, "PENDIENTE", ahora, false,
+                encolada ? programadaPara : null, accion.zonaHoraria());
     }
 
     private void reservarFondos(UUID cuentaId, UUID ordenId, BigDecimal monto, String traceId, Instant ahora) {
@@ -118,5 +135,7 @@ public class OrdenesJdbcAdapter implements OrdenesPort {
                 """, cantidad, cuentaId, accionId, cantidad);
         if (filas != 1) throw new AccionesInsuficientesException();
     }
+
+    private record AccionRef(int id, String zonaHoraria) { }
 
 }

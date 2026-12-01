@@ -194,7 +194,8 @@ valida la asociación vigente. `MARKET` usa el precio de la caché; `LIMIT` requ
 de venta compara la cantidad solicitada con la posición disponible (`cantidad -
 cantidad_reservada`). El resultado incluye total, porcentaje y desglose de comisión, neto
 estimado, fondos o acciones suficientes, estado del mercado y advertencia de antigüedad si
-aplica. La simulación es de solo lectura: consulta saldo y posición, y no crea una orden ni
+aplica. También informa `zonaHoraria` IANA junto a `proximaApertura` UTC para mostrar la hora local.
+La simulación es de solo lectura: consulta saldo y posición, y no crea una orden ni
 modifica/reserva saldo. Los parámetros `comision.porcentaje` y
 `comision.reparto.plataforma` se leen de `parametro_sistema` con caché breve; se acepta
 `comision.porcentaje.<CODIGO_MERCADO>` para sobrescribir el porcentaje global por mercado.
@@ -210,8 +211,10 @@ Acepta los campos `ticker`, `lado`, `tipo` (`MARKET` o `LIMIT`), `cantidad` y, p
 misma clave; reutilizar la clave para otro contenido responde `409 CONFLICTO_IDEMPOTENCIA`.
 Una solicitud con mercado cerrado responde `409 MERCADO_CERRADO` e incluye
 `datos.proximaApertura`; si se reintenta con `confirmarEncolamiento: true`, queda programada
-para esa apertura. El estado inicial, historial y reserva de fondos o acciones se escriben en
-la misma transacción. En contextos de desarrollo sin JDBC se usa un adaptador en memoria que
+para esa apertura. La respuesta incluye `programadaPara` en UTC, `zonaHoraria` IANA y
+`programadaParaLocal`; si una restricción activa todavía no permite calcular la siguiente apertura,
+la fecha local queda nula y la cola la reevalúa hasta que se conozca. El estado inicial, historial
+y reserva de fondos o acciones se escriben en la misma transacción. En contextos de desarrollo sin JDBC se usa un adaptador en memoria que
 solo permite comprobar el flujo y la idempotencia: no reserva activos y no debe usarse para
 validar persistencia, reservas o rollback.
 
@@ -223,6 +226,21 @@ validar persistencia, reservas o rollback.
   "cantidad": 10
 }
 ```
+
+### Órdenes programadas para apertura (SCRUM-41)
+
+Al confirmar `confirmarEncolamiento: true` cuando el mercado está cerrado, la orden conserva su
+reserva y se guarda con la próxima apertura calculada usando el horario y la zona IANA configurados
+para su mercado. `GET /api/v1/mercados/{codigo}/estado` informa `zonaHoraria` y `proximaApertura`
+(instante UTC), de modo que el cliente puede mostrar la apertura en hora local sin suponer la zona.
+
+El scheduler `accionesud.ordenes.programadas.intervalo-ms` (30 segundos por defecto) vuelve a
+consultar el estado actual del mercado en cada ciclo; por eso los cambios de horario, feriados o
+restricciones actualizan la fecha programada. Al abrir, reclama la orden atómicamente, la envía por
+el adaptador configurado y agrega los eventos al historial. El lease de dos minutos evita que dos
+instancias la despachen a la vez y permite recuperar una ejecución interrumpida. Los errores
+temporales que dejan la orden pendiente conservan la cola con un nuevo intento. Las órdenes en
+revisión siguen el reconciliador del proveedor; las canceladas o terminales salen de la cola.
 
 ### Perfil y preferencias (SCRUM-22)
 

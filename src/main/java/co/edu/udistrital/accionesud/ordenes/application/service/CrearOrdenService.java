@@ -58,7 +58,7 @@ public class CrearOrdenService implements CrearOrdenUseCase {
             var simulacion = simulador.simular(inversionistaId, simbolo, lado, tipo, cantidad,
                     precioLimite, precioStop, tieneComisionista);
             boolean encolada = !simulacion.precioMercado().mercadoAbierto();
-            if (encolada && (!confirmarEncolamiento || simulacion.precioMercado().proximaApertura() == null)) {
+            if (encolada && !confirmarEncolamiento) {
                 throw new MercadoCerradoException(simulacion.precioMercado().proximaApertura());
             }
             if (!simulacion.fondosSuficientes()) {
