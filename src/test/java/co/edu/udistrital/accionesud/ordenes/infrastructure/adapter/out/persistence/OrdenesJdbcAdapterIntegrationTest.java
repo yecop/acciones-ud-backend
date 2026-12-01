@@ -2,12 +2,24 @@ package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persiste
 
 import co.edu.udistrital.accionesud.cuenta.domain.exception.ConflictoIdempotenciaException;
 import co.edu.udistrital.accionesud.cuenta.domain.exception.FondosInsuficientesException;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort.DatosSincronizacion;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort.FillReal;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort.OrdenLocal;
+import co.edu.udistrital.accionesud.ordenes.application.service.ReconciliarOrdenesService;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.AccionesInsuficientesException;
+import co.edu.udistrital.accionesud.ordenes.domain.model.EstadoExterno;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
+import co.edu.udistrital.accionesud.shared.application.port.out.BrokerOrdenesPort;
+import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
+import co.edu.udistrital.accionesud.shared.domain.broker.OrdenBroker;
 import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
+import co.edu.udistrital.accionesud.shared.infrastructure.adapter.out.auditoria.AuditoriaEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.support.PostgresIntegrationSupport;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -24,6 +36,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -194,6 +207,111 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
                 "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM movimiento_fondos WHERE orden_id=? "
                 + "AND tipo='LIBERACION'", Integer.class, creada.id()));
+    }
+
+    @Test
+    void reconciliacionQueDevuelveOrdenInexistenteNoRevierteUnaCancelacionYaConfirmada() throws Exception {
+        var creada = ejecutar(compra("reconciliar-cancelada", "huella-reconciliar-cancelada",
+                new BigDecimal("100.00")));
+        jdbc.update("UPDATE orden SET client_order_id=? WHERE id=?", creada.id().toString(), creada.id());
+        var alpacaRepo = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC()) {
+            @Override
+            public List<OrdenLocal> pendientesDeSincronizacion() {
+                return super.pendientesDeSincronizacion().stream()
+                        .filter(orden -> creada.id().toString().equals(orden.clientOrderId()))
+                        .toList();
+            }
+        };
+        var consultaIniciada = new CountDownLatch(1);
+        var permitirRespuesta = new CountDownLatch(1);
+        BrokerOrdenesPort brokerLento = new BrokerOrdenesPort() {
+            @Override
+            public OrdenBroker.Respuesta enviar(OrdenBroker.Solicitud solicitud) {
+                throw new UnsupportedOperationException("El reconciliador solo consulta");
+            }
+
+            @Override
+            public Optional<OrdenBroker.Respuesta> consultar(String clientOrderId) {
+                assertEquals(creada.id().toString(), clientOrderId);
+                consultaIniciada.countDown();
+                try {
+                    if (!permitirRespuesta.await(5, TimeUnit.SECONDS)) {
+                        throw new AssertionError("No se liberó la respuesta del broker");
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError("Se interrumpió la respuesta simulada del broker", ex);
+                }
+                return Optional.empty();
+            }
+
+            @Override
+            public OrdenBroker.Respuesta cancelar(String clientOrderId) {
+                throw new UnsupportedOperationException("El reconciliador no cancela en el broker");
+            }
+        };
+        TransaccionPort transaccionSpring = new TransaccionPort() {
+            @Override
+            public <T> T enTransaccion(java.util.function.Supplier<T> trabajo) {
+                return transaccion.execute(status -> trabajo.get());
+            }
+        };
+        var auditoria = new AuditoriaEnMemoriaAdapter();
+        var reconciliador = new ReconciliarOrdenesService(transaccionSpring, alpacaRepo, brokerLento,
+                id -> List.of(), id -> Optional.empty(), evento -> { }, auditoria, traceId -> { }, Clock.systemUTC());
+        var executor = Executors.newSingleThreadExecutor();
+
+        try {
+            Future<?> reconciliacion = executor.submit(reconciliador::reconciliar);
+            assertTrue(consultaIniciada.await(5, TimeUnit.SECONDS), "el reconciliador debe capturar la orden pendiente");
+
+            transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(), usuarioId,
+                    "trace-cancelacion-antes-de-respuesta"));
+            permitirRespuesta.countDown();
+            reconciliacion.get(10, TimeUnit.SECONDS);
+
+            assertEquals("CANCELADA", jdbc.queryForObject("SELECT e.nombre FROM orden o JOIN estado_orden e "
+                    + "ON e.id=o.estado_orden_id WHERE o.id=?", String.class, creada.id()));
+            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?",
+                    Integer.class, creada.id()));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado "
+                    + "WHERE orden_id=? AND estado_orden_id=8", Integer.class, creada.id()));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM movimiento_fondos WHERE orden_id=? "
+                    + "AND tipo='LIBERACION'", Integer.class, creada.id()));
+            assertEquals(0, new BigDecimal("1000.00").compareTo(jdbc.queryForObject(
+                    "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+            assertEquals(0, new BigDecimal("0.00").compareTo(jdbc.queryForObject(
+                    "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        } finally {
+            permitirRespuesta.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void respuestaExitosaTardiaDelBrokerNoSobrescribeCancelacionNiPersisteFills() {
+        var creada = ejecutar(compra("respuesta-tardia-cancelada", "huella-respuesta-tardia-cancelada",
+                new BigDecimal("100.00")));
+        jdbc.update("UPDATE orden SET client_order_id=? WHERE id=?", creada.id().toString(), creada.id());
+        var alpacaRepo = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC());
+        transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(), usuarioId,
+                "trace-cancelacion-respuesta-tardia"));
+
+        var guardado = alpacaRepo.guardar(new DatosSincronizacion(creada.id().toString(), "broker-tardio",
+                        EstadoExterno.FILLED, OrdenBroker.Estado.EJECUTADA, 1, new BigDecimal("100.00"), null,
+                        List.of(new FillReal("fill-tardio", 1, new BigDecimal("100.00"),
+                                Instant.parse("2026-11-30T15:04:00Z"))),
+                        "trace-respuesta-tardia", Instant.parse("2026-11-30T15:04:01Z")));
+
+        assertFalse(guardado.estadoActualizado());
+        assertEquals("CANCELADA", jdbc.queryForObject("SELECT e.nombre FROM orden o JOIN estado_orden e "
+                + "ON e.id=o.estado_orden_id WHERE o.id=?", String.class, creada.id()));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?",
+                Integer.class, creada.id()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM orden_ejecucion WHERE orden_id=?",
+                Integer.class, creada.id()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM transaccion WHERE orden_id=?",
+                Integer.class, creada.id()));
     }
 
     @Test

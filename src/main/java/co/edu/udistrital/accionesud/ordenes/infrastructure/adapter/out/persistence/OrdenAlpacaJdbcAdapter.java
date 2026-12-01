@@ -161,7 +161,7 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                 || (!previo.terminal() && datos.estadoExterno().fuerza() > previo.fuerza());
         Instant ahora = datos.ahora() == null ? reloj.instant() : datos.ahora();
         if (actualiza) {
-            jdbc.update("""
+            int filasActualizadas = jdbc.update("""
                     UPDATE orden SET
                         broker_order_id = COALESCE(?, broker_order_id),
                         estado_orden_id = ?,
@@ -169,15 +169,22 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                         enviada_a_mercado_en = CASE WHEN ? THEN COALESCE(enviada_a_mercado_en, ?)
                                                     ELSE enviada_a_mercado_en END,
                         sincronizado_externo_en = ?
-                    WHERE client_order_id = ?
+                    WHERE client_order_id = ? AND estado_orden_id <> 5
                     """,
                     datos.idExterno(), datos.estadoExterno().estadoInterno(), datos.estadoExterno().valor(),
                     datos.estadoExterno().implicaEnvioAMercado(), Timestamp.from(ahora), Timestamp.from(ahora),
                     datos.clientOrderId());
+            // La cancelación pudo confirmar mientras el reconciliador consultaba al broker.
+            // El UPDATE condicional compite con ella por la misma fila; no se aceptan fills ni
+            // historial de una respuesta que perdió esa carrera.
+            if (filasActualizadas == 0) {
+                return new ResultadoGuardado(false, false, false, previo, null, null, null);
+            }
             historial(datos.clientOrderId(), datos.estadoExterno().estadoInterno(), datos.motivoRechazo(),
                     datos.traceId(), ahora, precioReferencia(datos.clientOrderId()));
         } else {
-            jdbc.update("UPDATE orden SET sincronizado_externo_en = ? WHERE client_order_id = ?",
+            jdbc.update("UPDATE orden SET sincronizado_externo_en = ? "
+                            + "WHERE client_order_id = ? AND estado_orden_id <> 5",
                     Timestamp.from(ahora), datos.clientOrderId());
             return new ResultadoGuardado(false, false, false, previo, null, null, null);
         }
@@ -294,11 +301,13 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
 
     private void marcar(String clientOrderId, int estado, String externo, String motivo, String traceId) {
         Instant ahora = reloj.instant();
-        jdbc.update("""
+        int filasActualizadas = jdbc.update("""
                 UPDATE orden SET estado_orden_id = ?, estado_externo = ?, sincronizado_externo_en = ?
-                WHERE client_order_id = ?
+                WHERE client_order_id = ? AND estado_orden_id <> 5
                 """, estado, externo, Timestamp.from(ahora), clientOrderId);
-        historial(clientOrderId, estado, motivo, traceId, ahora, precioReferencia(clientOrderId));
+        if (filasActualizadas > 0) {
+            historial(clientOrderId, estado, motivo, traceId, ahora, precioReferencia(clientOrderId));
+        }
     }
 
     private static String recortar(String motivo) {
