@@ -104,6 +104,7 @@ public class MercadosProperties {
         private AlphaVantage alphaVantage = new AlphaVantage();
         private Finnhub finnhub = new Finnhub();
         private Polygon polygon = new Polygon();
+        private Marketstack marketstack = new Marketstack();
 
         public Alpaca getAlpaca() {
             return alpaca;
@@ -135,6 +136,14 @@ public class MercadosProperties {
 
         public void setPolygon(Polygon polygon) {
             this.polygon = polygon;
+        }
+
+        public Marketstack getMarketstack() {
+            return marketstack;
+        }
+
+        public void setMarketstack(Marketstack marketstack) {
+            this.marketstack = marketstack;
         }
     }
 
@@ -338,6 +347,45 @@ public class MercadosProperties {
     }
 
     /**
+     * Marketstack: único proveedor cuyo plan gratuito entrega cotizaciones de la
+     * Bolsa de Londres (LSE / MIC XLON). Datos de cierre (EOD), no en tiempo real.
+     */
+    public static class Marketstack {
+        private String apiKey;
+        private String baseUrl = "https://api.marketstack.com/v1";
+        /** Plan gratuito: cuota mensual baja; se limita de forma conservadora por minuto. */
+        private long limiteLlamadasPorMinuto = 5;
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public long getLimiteLlamadasPorMinuto() {
+            return limiteLlamadasPorMinuto;
+        }
+
+        public void setLimiteLlamadasPorMinuto(long limiteLlamadasPorMinuto) {
+            this.limiteLlamadasPorMinuto = limiteLlamadasPorMinuto;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public boolean estaConfigurado() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+    }
+
+    /**
      * Caché de respuestas de los proveedores para no exceder los límites de los
      * planes gratuitos (rate limits) ni golpear las APIs en cada request del widget.
      */
@@ -446,6 +494,8 @@ public class MercadosProperties {
             mapa.put("ALPHA_VANTAGE", new LinkedHashMap<>(Map.of("LSE", ".LON", "TSE", ".TYO", "ASX", ".AX")));
             mapa.put("FINNHUB", new LinkedHashMap<>(Map.of("LSE", ".L", "TSE", ".T", "ASX", ".AX")));
             mapa.put("POLYGON", new LinkedHashMap<>(Map.of("LSE", "", "TSE", "", "ASX", "")));
+            // Marketstack usa el código MIC de la bolsa. El plan gratuito solo cubre LSE (XLON).
+            mapa.put("MARKETSTACK", new LinkedHashMap<>(Map.of("LSE", ".XLON", "TSE", ".XTKS", "ASX", ".XASX")));
             return mapa;
         }
 

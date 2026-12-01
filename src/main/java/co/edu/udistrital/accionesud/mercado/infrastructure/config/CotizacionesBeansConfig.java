@@ -16,6 +16,7 @@ import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.http.MercadoHttpClient;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.AlphaVantageProveedor;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.FinnhubProveedor;
+import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.MarketstackProveedor;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.PolygonProveedor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -57,6 +58,7 @@ public class CotizacionesBeansConfig {
 
     @Bean
     public AdaptadorInternacionalDatos adaptadorInternacionalDatos(MercadosProperties properties,
+                                                                   MarketstackProveedor marketstack,
                                                                    AlphaVantageProveedor alphaVantage,
                                                                    FinnhubProveedor finnhub,
                                                                    PolygonProveedor polygon,
@@ -66,6 +68,8 @@ public class CotizacionesBeansConfig {
         MercadosProperties.Internacional internacional = properties.getCotizaciones().getInternacional();
         int tope = internacional.getPorcentajeTope();
         Map<String, LimitadorCuotaPort> limitadores = Map.of(
+                marketstack.nombre(), new LimitadorCuotaTokenBucketAdapter(marketstack.nombre(),
+                        List.of(Limite.porMinuto(p.getMarketstack().getLimiteLlamadasPorMinuto())), tope, reloj),
                 alphaVantage.nombre(), new LimitadorCuotaTokenBucketAdapter(alphaVantage.nombre(),
                         List.of(Limite.porMinuto(p.getAlphaVantage().getLimiteLlamadasPorMinuto()),
                                 Limite.porDia(p.getAlphaVantage().getLimiteLlamadasPorDia())), tope, reloj),
@@ -73,8 +77,8 @@ public class CotizacionesBeansConfig {
                         List.of(Limite.porMinuto(p.getFinnhub().getLimiteLlamadasPorMinuto())), tope, reloj),
                 polygon.nombre(), new LimitadorCuotaTokenBucketAdapter(polygon.nombre(),
                         List.of(Limite.porMinuto(p.getPolygon().getLimiteLlamadasPorMinuto())), tope, reloj));
-        // Mismo orden de prioridad que SCRUM-23: Alpha Vantage → Finnhub → Polygon.
-        return new AdaptadorInternacionalDatos(List.of(alphaVantage, finnhub, polygon), limitadores,
+        // Marketstack es primario (único con LSE en plan gratuito); luego Alpha Vantage → Finnhub → Polygon.
+        return new AdaptadorInternacionalDatos(List.of(marketstack, alphaVantage, finnhub, polygon), limitadores,
                 catalogo, internacional, reloj);
     }
 
