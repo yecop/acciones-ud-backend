@@ -37,6 +37,14 @@ public class ParametrosSistemaJdbcAdapter implements ParametrosPort {
         return Optional.ofNullable(valores().get(clave));
     }
 
+    @Override
+    public void invalidar() {
+        synchronized (this) {
+            cache = Map.of();
+            venceEn = Instant.MIN;
+        }
+    }
+
     private Map<String, BigDecimal> valores() {
         Instant ahora = reloj.instant();
         if (ahora.isBefore(venceEn)) {

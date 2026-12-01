@@ -129,6 +129,12 @@ para validar `clean verify` en CI.
 | POST | `/api/v1/auth/refresh` | rota el refresh token |
 | POST | `/api/v1/auth/logout` | revoca la sesión autenticada |
 | POST | `/api/v1/admin/altas/reintentar` | reintenta altas pendientes (rol ADMIN) |
+| GET | `/api/v1/admin/roles` | catálogo de roles (rol ADMIN) |
+| PUT | `/api/v1/admin/usuarios/{id}/rol` | asigna un rol del catálogo a un usuario (rol ADMIN) |
+| GET | `/api/v1/admin/comisionistas` | certificaciones de comisionistas (rol ADMIN) |
+| PUT | `/api/v1/admin/comisionistas/{id}/certificacion` | aprueba o actualiza una certificación (rol ADMIN) |
+| GET | `/api/v1/admin/parametros` | parámetros de negocio (rol ADMIN) |
+| PUT | `/api/v1/admin/parametros/{clave}` | actualiza un parámetro de negocio (rol ADMIN) |
 | POST | `/api/v1/ordenes` | crea orden MARKET o LIMIT; reserva efectivo o acciones (roles INVERSIONISTA y COMISIONISTA) |
 | POST | `/api/v1/ordenes/simulacion` | estima total, comisión y fondos; no crea órdenes ni reserva saldo |
 | GET | `/api/v1/perfil` | datos del inversionista autenticado (rol INVERSIONISTA) |
@@ -168,6 +174,8 @@ aplica. La simulación es de solo lectura: consulta saldo y posición, y no crea
 modifica/reserva saldo. Los parámetros `comision.porcentaje` y
 `comision.reparto.plataforma` se leen de `parametro_sistema` con caché breve; se acepta
 `comision.porcentaje.<CODIGO_MERCADO>` para sobrescribir el porcentaje global por mercado.
+El valor se puede cambiar en caliente con `PUT /api/v1/admin/parametros/{clave}` (rol ADMIN);
+la actualización invalida la caché para que la siguiente simulación use el valor nuevo.
 
 ### Creación de órdenes (SCRUM-38)
 
@@ -374,6 +382,30 @@ tiene como máximo un comisionista vigente (`finalizada_en IS NULL`, índice ún
   asociación que ya está vigente no cambia nada y responde `200`, aunque la certificación haya
   vencido después; asociarse a un comisionista no habilitado sí responde
   `422 COMISIONISTA_NO_HABILITADO`.
+
+## Administración de roles, certificaciones y parámetros (SCRUM-48)
+
+El módulo `administracion` expone bajo `/api/v1/admin/**` (rol `ADMIN`) las operaciones que antes
+solo se podían hacer por SQL. La base de datos es la fuente de verdad; no hay caché propia y cada
+cambio se audita con el actor (`sub` del JWT) y el `traceId` de la solicitud.
+
+- **Roles:** `GET /api/v1/admin/roles` lista el catálogo y
+  `PUT /api/v1/admin/usuarios/{id}/rol {"rol":"LEGAL"}` actualiza `usuario.rol_id`. Se valida que
+  el rol exista, que el usuario esté `ACTIVO` y que un administrador no se cambie su propio rol
+  (`409 CAMBIO_ROL_PROPIO`) ni deje el sistema sin otro `ADMIN` activo
+  (`409 ULTIMO_ADMINISTRADOR`). Asignar `COMISIONISTA` exige certificación vigente; retirarlo
+  desactiva la certificación para revocar el acceso de inmediato.
+- **Certificaciones:** `GET /api/v1/admin/comisionistas` y
+  `PUT /api/v1/admin/comisionistas/{id}/certificacion` con `numeroLicencia`,
+  `entidadCertificadora`, `certificadoDesde`, `certificadoHasta?` y `activo` hacen upsert en
+  `comisionista`. La licencia es única (`409 LICENCIA_COMISIONISTA_DUPLICADA`) y activar exige
+  una vigencia que incluya hoy.
+- **Parámetros:** `GET /api/v1/admin/parametros` y `PUT /api/v1/admin/parametros/{clave}` con
+  `valor` y `descripcion?`. Los parámetros `comision.*` deben ser numéricos, entre 0 y 100 y con
+  hasta dos decimales; se normalizan a dos decimales y se invalida la caché de lectura.
+- **Auditoría:** `ROL_USUARIO_ACTUALIZADO`, `CERTIFICACION_COMISIONISTA_ACTUALIZADA` y
+  `PARAMETRO_SISTEMA_ACTUALIZADO` se escriben en la misma transacción que el cambio. Repetir el
+  mismo rol o valor no genera una auditoría de escritura inexistente.
 
 ## Datos de mercado con cache (SCRUM-24)
 
