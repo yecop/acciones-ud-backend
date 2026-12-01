@@ -100,12 +100,13 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son trece. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son catorce. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
 `NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
 `ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest`,
-`PropuestasPostgresIntegrationTest` y `OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`PropuestasPostgresIntegrationTest`, `SeguimientoPostgresIntegrationTest` y
+`OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -150,6 +151,14 @@ para validar `clean verify` en CI.
 | POST | `/api/v1/suscripciones/checkout` | crea la suscripción PENDIENTE y la sesión de Stripe Checkout |
 | DELETE | `/api/v1/suscripciones/actual` | cancela la suscripción vigente, también en Stripe |
 | POST | `/api/v1/suscripciones/stripe/webhook` | avisos firmados de Stripe sobre suscripciones (público) |
+| GET | `/api/v1/watchlist` | watchlist del inversionista premium (activos y eliminados) |
+| POST | `/api/v1/watchlist` | agrega una acción `{ticker}` |
+| DELETE | `/api/v1/watchlist/{ticker}` | elimina sin borrar |
+| PATCH | `/api/v1/watchlist/{ticker}` | reactiva o elimina `{activa}` |
+| GET | `/api/v1/alertas` | alertas de precio del inversionista premium |
+| POST | `/api/v1/alertas` | crea `{ticker, condicion, precioObjetivo}` |
+| DELETE | `/api/v1/alertas/{id}` | desactiva sin borrar |
+| PATCH | `/api/v1/alertas/{id}` | reactiva o desactiva `{activa}` |
 | GET | `/api/v1/comisionistas` | comisionistas activos y con certificación vigente (rol INVERSIONISTA) |
 | GET | `/api/v1/perfil/comisionista` | comisionista vigente del inversionista; 204 si no tiene |
 | PUT | `/api/v1/perfil/comisionista` | asigna o cambia el comisionista |
@@ -395,6 +404,32 @@ El módulo `suscripciones` cobra el plan premium con Stripe Checkout en modo `su
   `SuscripcionActualizada`, que notifica al usuario.
 - **Pruebas:** la API de Stripe se simula con WireMock y los avisos se firman en la prueba; no se
   usan credenciales reales.
+
+### Watchlist y alertas de precio (SCRUM-55)
+
+El módulo `seguimiento` usa `lista_observacion_item` y `alerta_precio` (V14), más la columna
+`lista_observacion_item.activa` y el índice único `uq_alerta_precio_regla` (V20). Todo exige
+premium por `AccesoPremiumPort`: sin suscripción activa responde `403 FUNCION_PREMIUM`.
+
+- **Propiedad:** el usuario sale del token y solo ve y cambia lo suyo. Una alerta ajena o
+  inexistente responde `404 ALERTA_NO_ENCONTRADA`; un ticker que no está en su watchlist,
+  `404 ELEMENTO_NO_ENCONTRADO`.
+- **Watchlist:** `POST {ticker}` (201, solo acciones del catálogo), `DELETE /{ticker}` elimina sin
+  borrar y `PATCH /{ticker} {activa: true}` reactiva. Repetir una acción activa responde
+  `409 ELEMENTO_ACTIVO`; una eliminada, `409 ELEMENTO_ELIMINADO` (hay que reactivarla). El `id`
+  de cada elemento es su ticker.
+- **Alertas:** `POST {ticker, condicion: POR_ENCIMA | POR_DEBAJO, precioObjetivo}` (hasta 4
+  decimales). La misma regla no se repite: `409 ALERTA_ACTIVA` o `409 ALERTA_INACTIVA` (hay que
+  reactivarla). `VARIACION_DIARIA` existe en el esquema pero no se ofrece todavía: la cotización en
+  caché no trae el cierre anterior. Crear, desactivar y reactivar se audita.
+- **Evaluación:** cada `ALERTAS_INTERVALO_MS` (15 s) se revisan las alertas activas con la
+  cotización en caché (nunca se llama al proveedor). No se dispara con un dato desactualizado ni
+  para un usuario que dejó de ser premium. Una alerta cumplida se desactiva en el mismo `UPDATE`
+  que guarda `ultima_activacion_en`, y solo quien logra ese cambio avisa: no hay avisos duplicados
+  aunque el precio siga sobre el umbral o corran varias instancias. Para volver a recibirla, se
+  reactiva. Cada disparo queda en `auditoria_evento` (`ALERTA_PRECIO_DISPARADA`, con precio y
+  `traceId`) y publica `AlertaPrecioDisparada`, que crea la notificación `ALERTA_PRECIO`.
+  `ALERTAS_EVALUADOR_HABILITADO=false` lo apaga.
 
 ### Comisionistas (SCRUM-52)
 
