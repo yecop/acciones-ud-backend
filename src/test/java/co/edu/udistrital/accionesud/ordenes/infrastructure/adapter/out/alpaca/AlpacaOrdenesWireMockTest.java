@@ -1,12 +1,14 @@
 package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.alpaca;
 
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EnviarOrdenAlpacaUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort.OrdenLocal;
 import co.edu.udistrital.accionesud.ordenes.application.service.EnviarOrdenAlpacaService;
 import co.edu.udistrital.accionesud.ordenes.application.service.ReconciliarOrdenesService;
 import co.edu.udistrital.accionesud.ordenes.application.service.SincronizadorOrdenesService;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.BrokerOrdenesIncertidumbreException;
 import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenAlpacaRechazadaException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoPendienteParaEnvioException;
 import co.edu.udistrital.accionesud.ordenes.domain.model.EstadoExterno;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.alpaca.AlpacaOrdenesAdapter.Espera;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persistence.OrdenAlpacaEnMemoriaAdapter;
@@ -30,6 +32,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
@@ -41,6 +48,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -62,6 +70,9 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 /**
  * Matriz SCRUM-43 contra WireMock (nunca contra Alpaca sandbox). Cubre éxito, rechazo, timeout,
@@ -209,6 +220,24 @@ class AlpacaOrdenesWireMockTest {
         alpaca.verify(postRequestedFor(urlEqualTo(RUTA_POST))
                 .withHeader("APCA-API-KEY-ID", equalTo(CLAVE))
                 .withHeader("APCA-API-SECRET-KEY", equalTo(SECRETO)));
+    }
+
+    @Test
+    void siLaCancelacionGanaAntesDeRegistrarElIntentoNoSeHacePost() {
+        OrdenAlpacaRepositoryPort repositorioCancelado = org.mockito.Mockito.mock(OrdenAlpacaRepositoryPort.class);
+        when(repositorioCancelado.intentosEnvio(anyString())).thenReturn(0);
+        when(repositorioCancelado.primerIntentoEn(anyString())).thenReturn(Optional.empty());
+        when(repositorioCancelado.registrarIntento(anyString(), any(Instant.class))).thenReturn(0);
+        var adaptadorTrasCancelacion = new AlpacaOrdenesAdapter(HttpClient.newHttpClient(), new ObjectMapper(), config,
+                reloj, duracion -> esperas.add(duracion), new SingleFlightLocalAdapter(),
+                repositorioCancelado, registrador());
+        var solicitud = new OrdenBroker.Solicitud(idOrden.toString(), orden.ticker(), orden.lado(), orden.cantidad(),
+                orden.tipo(), orden.precioLimite(), orden.precioStop());
+
+        assertThatThrownBy(() -> adaptadorTrasCancelacion.enviar(solicitud))
+                .isInstanceOf(OrdenNoPendienteParaEnvioException.class);
+
+        assertThat(posts()).as("el registro condicional rechazó la orden cancelada antes del POST").isZero();
     }
 
     @Test
@@ -644,6 +673,36 @@ class AlpacaOrdenesWireMockTest {
                 .doesNotContain("Authorization");
         assertThat(auditoriaMemoria.registros()).noneMatch(r -> detalle(r).contains(marcador)
                 || detalle(r).contains("Authorization"));
+    }
+
+    @Test
+    void falloHttpDeAlpacaOrdersEmiteEventoConProveedorYOperacionSinCuerpoNiCredenciales() {
+        String canary = "alpaca-orders-provider-canary";
+        postRespuesta(503, "{\"message\":\"" + canary + "\"}");
+        Logger eventLogger = (Logger) LoggerFactory.getLogger("observability.events");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        eventLogger.addAppender(appender);
+        String traceId = UUID.randomUUID().toString();
+        MDC.put("traceId", traceId);
+        try {
+            assertThatThrownBy(() -> servicio.enviar(orden))
+                    .isInstanceOf(BrokerOrdenesNoDisponibleException.class)
+                    .hasMessageNotContaining(canary).hasMessageNotContaining(CLAVE).hasMessageNotContaining(SECRETO);
+            ILoggingEvent event = appender.list.stream()
+                    .filter(log -> "provider.request.failed".equals(log.getMDCPropertyMap().get("event")))
+                    .findFirst().orElseThrow();
+            assertThat(event.getMDCPropertyMap()).containsEntry("provider", "alpaca_orders")
+                    .containsEntry("operation", "orders.http").containsEntry("outcome", "http_503")
+                    .containsEntry("traceId", traceId);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).doesNotContain(canary, CLAVE, SECRETO);
+            assertThat(event.getMDCPropertyMap().toString()).doesNotContain(canary, CLAVE, SECRETO);
+        } finally {
+            MDC.clear();
+            eventLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

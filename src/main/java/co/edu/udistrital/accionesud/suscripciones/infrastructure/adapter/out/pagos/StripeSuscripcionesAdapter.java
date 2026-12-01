@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 
 import java.io.IOException;
 import java.net.URI;
@@ -113,7 +114,7 @@ public class StripeSuscripcionesAdapter implements PasarelaSuscripcionesPort {
         try {
             return Optional.of(sesion(enviar(solicitud, "consultar la sesión de suscripción")));
         } catch (YaNoExiste e) {
-            log.info("La sesión {} ya no existe en Stripe", sesionId);
+            log.info("Una sesión consultada ya no existe en Stripe");
             return Optional.empty();
         }
     }
@@ -127,7 +128,7 @@ public class StripeSuscripcionesAdapter implements PasarelaSuscripcionesPort {
         try {
             enviar(solicitud, "cerrar la sesión de suscripción");
         } catch (PasarelaSuscripcionesNoDisponibleException e) {
-            log.warn("No se pudo cerrar la sesión {} en Stripe: {}", sesionId, e.getMessage());
+            log.warn("No se pudo cerrar una sesión de suscripción en Stripe");
         }
     }
 
@@ -138,7 +139,7 @@ public class StripeSuscripcionesAdapter implements PasarelaSuscripcionesPort {
             enviar(solicitud, "cancelar la suscripción");
         } catch (YaNoExiste e) {
             // Stripe ya la había terminado (404 resource_missing): no hay nada que cancelar.
-            log.info("La suscripción {} ya no existe en Stripe", proveedorSuscripcionId);
+            log.info("La suscripción consultada ya no existe en Stripe");
         }
     }
 
@@ -159,38 +160,48 @@ public class StripeSuscripcionesAdapter implements PasarelaSuscripcionesPort {
             try {
                 respuesta = http.send(solicitud, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             } catch (IOException e) {
+                ObservabilityEvents.providerFailure("stripe_subscriptions", operacion(accion), "connection_error");
                 if (quedanIntentos) {
-                    log.warn("Sin respuesta de Stripe al {} (intento {}): {}; se reintenta", accion, intento + 1,
-                            e.getMessage());
+                    log.warn("Stripe no respondió a una operación de suscripción; se reintenta");
                     pausa = esperar(pausa);
                     continue;
                 }
-                throw new PasarelaSuscripcionesNoDisponibleException("Stripe no respondió al " + accion, e);
+                throw new PasarelaSuscripcionesNoDisponibleException("Stripe no respondió a una operación de suscripción");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                ObservabilityEvents.providerFailure("stripe_subscriptions", operacion(accion), "interrupted");
                 throw new PasarelaSuscripcionesNoDisponibleException("Se interrumpió la llamada a Stripe", e);
             }
             int status = respuesta.statusCode();
             if (status / 100 == 2) {
-                return leer(respuesta.body());
+                try { return leer(respuesta.body()); }
+                catch (RuntimeException ex) {
+                    ObservabilityEvents.providerFailure("stripe_subscriptions", operacion(accion), "invalid_response");
+                    throw ex;
+                }
             }
             JsonNode error = errorDe(respuesta.body());
             String tipo = texto(error, "type");
             String requestId = respuesta.headers().firstValue("Request-Id").orElse(null);
+            ObservabilityEvents.providerFailure("stripe_subscriptions", operacion(accion), "http_" + status);
             if (!"idempotency_error".equals(tipo) && (status == 429 || status == 409) && quedanIntentos) {
-                log.warn("Stripe respondió {} al {} (intento {}, requestId={}); se reintenta", status, accion,
-                        intento + 1, requestId);
+                log.warn("Stripe respondió con error transitorio a una operación de suscripción; se reintenta");
                 pausa = esperar(pausa);
                 continue;
             }
             if (status == 404 && "resource_missing".equals(texto(error, "code"))) {
                 throw new YaNoExiste();
             }
-            log.warn("Stripe respondió {} al {} (type={}, code={}, param={}, requestId={})", status, accion, tipo,
-                    texto(error, "code"), texto(error, "param"), requestId);
-            throw new PasarelaSuscripcionesNoDisponibleException("Stripe rechazó la solicitud (" + status
-                    + (tipo == null ? "" : ", " + tipo) + ")");
+            log.warn("Stripe rechazó una operación de suscripción");
+            throw new PasarelaSuscripcionesNoDisponibleException("Stripe rechazó la solicitud (HTTP " + status + ")");
         }
+    }
+
+    private String operacion(String accion) {
+        if (accion.contains("crear")) return "checkout.create";
+        if (accion.contains("consultar")) return "checkout.read";
+        if (accion.contains("cancelar")) return "subscription.cancel";
+        return "subscription.operation";
     }
 
     /** 404 {@code resource_missing}: el recurso ya no existe en Stripe. */

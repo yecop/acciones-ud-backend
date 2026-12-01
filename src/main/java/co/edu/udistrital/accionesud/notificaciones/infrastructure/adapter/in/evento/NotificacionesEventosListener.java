@@ -3,6 +3,9 @@ package co.edu.udistrital.accionesud.notificaciones.infrastructure.adapter.in.ev
 import co.edu.udistrital.accionesud.notificaciones.application.port.in.ProcesarEventoUseCase;
 import co.edu.udistrital.accionesud.notificaciones.application.port.in.ReintentarEnviosUseCase;
 import co.edu.udistrital.accionesud.shared.domain.evento.EventoDominio;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
+import org.slf4j.MDC;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -31,9 +34,18 @@ public class NotificacionesEventosListener {
 
     @EventListener
     public void alOcurrir(EventoDominio evento) {
-        int creadas = procesar.procesar(evento);
-        if (creadas > 0) {
-            log.debug("Evento {} ({}): {} notificaciones", evento.tipo(), evento.metadatos().id(), creadas);
+        try (ProcessTrace ignored = MDC.get("traceId") == null
+                ? ProcessTrace.begin(evento.metadatos().traceId()) : ProcessTrace.begin(MDC.get("traceId"))) {
+            try {
+                int creadas = procesar.procesar(evento);
+                ObservabilityEvents.processCompleted("procesar_evento_notificacion");
+                if (creadas > 0) {
+                    log.debug("Evento de dominio procesado; notificaciones creadas: {}", creadas);
+                }
+            } catch (RuntimeException e) {
+                ObservabilityEvents.processFailure("procesar_evento_notificacion", ObservabilityEvents.outcome(e));
+                log.error("Falló el procesamiento del evento de dominio");
+            }
         }
     }
 
@@ -43,13 +55,14 @@ public class NotificacionesEventosListener {
         if (!reintentoHabilitado) {
             return;
         }
-        try {
-            int intentados = reintentar.reintentarPendientes();
-            if (intentados > 0) {
-                log.info("Reintento de notificaciones: {} envíos intentados", intentados);
+        try (ProcessTrace ignored = ProcessTrace.begin()) {
+            try {
+                int intentados = reintentar.reintentarPendientes();
+                ObservabilityEvents.processCompleted("reintentar_notificaciones");
+            } catch (RuntimeException e) {
+                ObservabilityEvents.processFailure("reintentar_notificaciones", ObservabilityEvents.outcome(e));
+                log.error("Falló el ciclo de reintento de notificaciones");
             }
-        } catch (RuntimeException e) {
-            log.error("Falló el ciclo de reintento de notificaciones", e);
         }
     }
 }

@@ -8,7 +8,7 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.Optional;
 
-public interface OrdenesPort {
+public interface OrdenesPort extends OrdenesCondicionalesPort {
     Optional<OrdenCreada> buscarPorClave(UUID inversionistaId, String claveIdempotencia, String hashSolicitud);
 
     OrdenCreada crear(UUID inversionistaId, UUID actorId, String ticker, LadoOrden lado,

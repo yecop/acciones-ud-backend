@@ -59,7 +59,8 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
         assertEquals(3, contar("canal_notificacion"));
         assertEquals(6, contar("sector"));
         assertEquals(4, contar("tipo_orden"));
-        assertEquals(11, contar("estado_orden"));
+        assertEquals(12, contar("estado_orden"));
+        assertEquals(1, contarPor("estado_orden", "nombre", "ACTIVADA"));
         assertEquals(5, contar("mercado"));
         assertEquals(25, contar("accion"));
         assertEquals(15, jdbc.queryForObject(
@@ -86,7 +87,7 @@ class MigracionesIntegrationTest extends PostgresIntegrationSupport {
                 "db/migration/V15__semillas_persistencia_scrum32.sql")) {
             jdbc.execute(new ClassPathResource(script).getContentAsString(StandardCharsets.UTF_8));
         }
-        assertEquals(11, contar("estado_orden"));
+        assertEquals(12, contar("estado_orden"));
         assertEquals(5, contar("mercado"));
         assertEquals(25, contar("accion"));
         assertEquals(2, contar("plan_suscripcion"));

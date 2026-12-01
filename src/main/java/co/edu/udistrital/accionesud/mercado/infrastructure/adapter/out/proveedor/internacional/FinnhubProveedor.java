@@ -55,11 +55,15 @@ public class FinnhubProveedor implements ProveedorInternacional {
         String url = config.getBaseUrl() + "/stock/market-status?exchange=" + exchange
                 + "&token=" + config.getApiKey();
 
-        return httpClient.getJson(url, Map.of())
-                .filter(json -> json.hasNonNull("isOpen"))
-                .map(json -> {
+        return httpClient.getJson(url, Map.of(), "finnhub")
+                .flatMap(json -> {
+                    if (!json.hasNonNull("isOpen")) {
+                        co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                                .providerFailure("finnhub", "market_status.get", "invalid_response");
+                        return Optional.empty();
+                    }
                     boolean abierto = json.get("isOpen").asBoolean();
-                    return new EstadoReportado(abierto, "Finnhub: " + (abierto ? "open" : "closed"));
+                    return Optional.of(new EstadoReportado(abierto, "Finnhub: " + (abierto ? "open" : "closed")));
                 });
     }
 
@@ -84,9 +88,14 @@ public class FinnhubProveedor implements ProveedorInternacional {
         }
         String url = config.getBaseUrl() + "/quote?symbol="
                 + URLEncoder.encode(simbolo, StandardCharsets.UTF_8) + "&token=" + config.getApiKey();
-        return httpClient.getJsonSinCache(url, Map.of())
+        return httpClient.getJsonSinCache(url, Map.of(), "finnhub")
                 .flatMap(json -> Optional.ofNullable(decimal(json.path("c"))))
-                .map(precio -> Cotizacion.de(ticker, precio, null, null, 0, recibidoEn, nombre()));
+                .map(precio -> Cotizacion.de(ticker, precio, null, null, 0, recibidoEn, nombre()))
+                .or(() -> {
+                    co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                            .providerFailure("finnhub", "market_data.quote", "invalid_response");
+                    return Optional.empty();
+                });
     }
 
     private static BigDecimal decimal(JsonNode nodo) {

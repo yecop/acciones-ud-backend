@@ -140,6 +140,11 @@ para validar `clean verify` en CI.
 | PUT | `/api/v1/admin/parametros/{clave}` | actualiza un parámetro de negocio (rol ADMIN) |
 | POST | `/api/v1/ordenes` | crea orden MARKET o LIMIT; reserva efectivo o acciones (roles INVERSIONISTA y COMISIONISTA) |
 | POST | `/api/v1/ordenes/simulacion` | estima total, comisión y fondos; no crea órdenes ni reserva saldo |
+| GET | `/api/v1/ordenes` | consulta órdenes con filtros y paginación del inversionista autenticado o cliente autorizado |
+| GET | `/api/v1/ordenes/{id}` | consulta el detalle de una orden propia o autorizada |
+| GET | `/api/v1/ordenes/{id}/historial` | consulta historial de estados paginado |
+| GET | `/api/v1/ordenes/{id}/transacciones` | consulta transacciones de ejecución paginadas |
+| POST | `/api/v1/ordenes/{id}/cancelar` (alias: `/cancelacion`) | cancela una orden pendiente no enviada al broker y libera sus reservas |
 | GET | `/api/v1/perfil` | datos del inversionista autenticado (rol INVERSIONISTA) |
 | PATCH | `/api/v1/perfil` | actualiza datos del perfil de forma parcial |
 | GET | `/api/v1/perfil/preferencias` | preferencias operativas (valores por defecto si no se han guardado) |
@@ -206,9 +211,19 @@ la actualización invalida la caché para que la siguiente simulación use el va
 
 `POST /api/v1/ordenes` requiere JWT de `INVERSIONISTA` o `COMISIONISTA` y el header
 `Idempotency-Key` (obligatorio, máximo 80 caracteres; se recortan espacios antes de validarlo).
-Acepta los campos `ticker`, `lado`, `tipo` (`MARKET` o `LIMIT`), `cantidad` y, para `LIMIT`,
-`precioLimite`. Responde `201` al crear la orden y `200` si repite la misma solicitud con la
-misma clave; reutilizar la clave para otro contenido responde `409 CONFLICTO_IDEMPOTENCIA`.
+Acepta los campos `ticker`, `lado`, `tipo` (`MARKET`, `LIMIT`, `STOP_LOSS` o `TAKE_PROFIT`),
+`cantidad` y el precio requerido por el tipo. Responde `201` al crear la orden y `200` si repite la
+misma solicitud con la misma clave; reutilizar la clave para otro contenido responde
+`409 CONFLICTO_IDEMPOTENCIA`.
+
+Las órdenes condicionales requieren `precioStop` y una cotización actual. STOP_LOSS y TAKE_PROFIT
+validan la dirección del disparador según lado y tipo. El evaluador consulta periódicamente la
+caché de cotizaciones durante el horario del mercado; al cumplirse la condición pasa la orden de
+`PENDIENTE` a `ACTIVADA` y guarda el precio observado en `orden_historial_estado` en la misma
+transacción. La actualización solo se aplica a órdenes aún pendientes, así que varios ciclos no
+generan activaciones duplicadas. El intervalo se configura con
+`accionesud.ordenes.condicionales.intervalo-ms` (5 segundos por defecto) y se puede deshabilitar con
+`accionesud.ordenes.condicionales.habilitado=false`.
 Una solicitud con mercado cerrado responde `409 MERCADO_CERRADO` e incluye
 `datos.proximaApertura`; si se reintenta con `confirmarEncolamiento: true`, queda programada
 para esa apertura. La respuesta incluye `programadaPara` en UTC, `zonaHoraria` IANA y
@@ -241,6 +256,23 @@ el adaptador configurado y agrega los eventos al historial. El lease de dos minu
 instancias la despachen a la vez y permite recuperar una ejecución interrumpida. Los errores
 temporales que dejan la orden pendiente conservan la cola con un nuevo intento. Las órdenes en
 revisión siguen el reconciliador del proveedor; las canceladas o terminales salen de la cola.
+
+### Consulta, trazabilidad y cancelación de órdenes (SCRUM-39)
+
+Todas las rutas requieren JWT de `INVERSIONISTA` o `COMISIONISTA`. El inversionista consulta sus propias
+órdenes; un comisionista debe enviar `inversionistaId` y el backend verifica la relación vigente en cada
+solicitud. Una orden de otro inversionista responde `404` para no revelar si existe.
+
+`GET /api/v1/ordenes` admite `estado`, `ticker`, `desde`, `hasta`, `pagina` y `tamano` (por defecto 0 y 20;
+máximo 100 por página). La respuesta incluye `contenido`, página, tamaño, total de elementos y páginas, con
+orden descendente por fecha de creación e ID. El detalle se obtiene en `GET /{id}`; las ejecuciones y el
+historial se consultan en `GET /{id}/transacciones` y `GET /{id}/historial`, también paginados.
+
+`POST /{id}/cancelar` (también disponible como `POST /{id}/cancelacion`) cancela solo órdenes en estado
+`PENDIENTE` que todavía no tengan identificador de broker ni fecha de envío. En una sola transacción cambia el estado a `CANCELADA`, libera efectivo o acciones
+y agrega el evento al historial con actor y `traceId`. Si el estado ya avanzó o la orden fue enviada al broker,
+responde `409 TRANSICION_ORDEN_NO_PERMITIDA` y conserva la reserva; la aplicación solo libera reservas cuando
+la cancelación local es segura.
 
 ### Perfil y preferencias (SCRUM-22)
 
@@ -664,6 +696,21 @@ deben versionar secretos: `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` y
 `AUTH_JWT_SECRET` (minimo 32 caracteres) son obligatorios y no tienen valor por
 defecto; `ACCIONESUD_CORS_ALLOWED_ORIGINS` tambien lo es en `staging`. `.env.example`
 incluye todas las variables referenciadas en `application*.yml`.
+
+La aplicación emite logs JSON a stdout en todos los perfiles. `ACCIONESUD_ENVIRONMENT`
+identifica `dev`, `staging`, `prod` o `test`; los tres últimos perfiles fijan su valor
+por defecto al mismo nombre y rechazan una discrepancia. Los fallos de proveedor, cuota
+y scheduler llevan eventos categóricos con `traceId`, sin URLs, cuerpos, mensajes
+externos ni excepciones. El collector, sus destinos, alarmas y período de retención se
+configuran fuera del repositorio por ambiente. Para ejecutar Maven con el perfil `dev`:
+
+```bash
+ACCIONESUD_ENVIRONMENT=dev ./mvnw -B clean verify
+```
+
+La suite local valida emisión y redacción; no acredita ingestión, notificaciones ni
+retención del collector. Estos puntos requieren la aceptación externa descrita en
+`docs/adr/SCRUM-56-ejecucion.md`.
 
 ## Base de datos local
 

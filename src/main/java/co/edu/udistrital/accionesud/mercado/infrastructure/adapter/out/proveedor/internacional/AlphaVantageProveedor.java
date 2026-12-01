@@ -55,13 +55,15 @@ public class AlphaVantageProveedor implements ProveedorInternacional {
         String url = config.getBaseUrl() + "/query?function=MARKET_STATUS&apikey="
                 + config.getApiKey();
 
-        return httpClient.getJson(url, Map.of())
+        return httpClient.getJson(url, Map.of(), "alpha_vantage")
                 .flatMap(json -> estadoPara(json, region));
     }
 
     private Optional<EstadoReportado> estadoPara(JsonNode json, String region) {
         JsonNode markets = json.get("markets");
         if (markets == null || !markets.isArray()) {
+            co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                    .providerFailure("alpha_vantage", "market_status.get", "invalid_response");
             return Optional.empty();
         }
         for (JsonNode mercado : markets) {
@@ -99,11 +101,13 @@ public class AlphaVantageProveedor implements ProveedorInternacional {
         }
         String url = config.getBaseUrl() + "/query?function=GLOBAL_QUOTE&symbol="
                 + URLEncoder.encode(simbolo, StandardCharsets.UTF_8) + "&apikey=" + config.getApiKey();
-        return httpClient.getJsonSinCache(url, Map.of())
+        return httpClient.getJsonSinCache(url, Map.of(), "alpha_vantage")
                 .map(json -> json.path("Global Quote"))
                 .flatMap(quote -> {
                     BigDecimal precio = decimal(quote.path("05. price"));
                     if (precio == null) {
+                        co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                                .providerFailure("alpha_vantage", "market_data.quote", "invalid_response");
                         return Optional.empty();
                     }
                     long volumen = quote.path("06. volume").asLong(0);

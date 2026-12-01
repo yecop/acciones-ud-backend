@@ -31,6 +31,8 @@ import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -174,9 +176,37 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> manejarErrorInterno(Exception ex, HttpServletRequest request) {
-        log.error("Error no controlado en {} {}", request.getMethod(), request.getRequestURI(), ex);
+        if (esFalloProveedor(ex)) {
+            ObservabilityEvents.providerFailure(proveedor(ex), "http.request", ObservabilityEvents.outcome(ex));
+            log.error("Fallo de proveedor durante una solicitud HTTP");
+        } else {
+            log.error("Fallo interno durante una solicitud HTTP; método={}", metodoSeguro(request.getMethod()));
+        }
         return respuesta(HttpStatus.INTERNAL_SERVER_ERROR, CodigoError.ERROR_INTERNO,
                 List.of(), Map.of(), request);
+    }
+
+    private boolean esFalloProveedor(Throwable error) {
+        for (Throwable actual = error; actual != null; actual = actual.getCause()) {
+            String tipo = actual.getClass().getName();
+            if (tipo.contains("PasarelaNoDisponible") || tipo.contains("ProveedorNoDisponible")
+                    || tipo.contains("BrokerNoDisponible") || tipo.contains("HttpTimeoutException")
+                    || tipo.startsWith("java.net.") || tipo.startsWith("javax.mail.")) return true;
+        }
+        return false;
+    }
+
+    private String proveedor(Throwable error) {
+        String tipo = error.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+        if (tipo.contains("suscripciones")) return "stripe_subscriptions";
+        if (tipo.contains("pasarela") || tipo.contains("stripe")) return "stripe_payments";
+        if (tipo.contains("broker") || tipo.contains("alpaca")) return "alpaca_broker";
+        return "external_provider";
+    }
+
+    private String metodoSeguro(String method) {
+        return Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS").contains(method)
+                ? method : "UNKNOWN";
     }
 
     private ResponseEntity<ErrorResponse> respuesta(HttpStatus status, CodigoError codigo,

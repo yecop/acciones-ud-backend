@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -53,6 +54,7 @@ public class StripeWebhookController {
                     .body(Map.of("codigo", "PASARELA_NO_CONFIGURADA"));
         }
         if (!verificador.get().esValida(cuerpo, firma)) {
+            ObservabilityEvents.providerFailure("stripe_payments", "webhook.verify", "invalid_signature");
             log.warn("Aviso de Stripe rechazado: firma ausente, inválida o vencida");
             return ResponseEntity.badRequest().body(Map.of("codigo", "FIRMA_INVALIDA"));
         }
@@ -62,11 +64,12 @@ public class StripeWebhookController {
             evento = json.readTree(cuerpo);
             aviso = StripeEventoTraductor.traducir(evento);
         } catch (IOException | IllegalArgumentException e) {
-            log.warn("Aviso de Stripe con firma válida pero ilegible: {}", e.getMessage());
+            ObservabilityEvents.providerFailure("stripe_payments", "webhook.parse", "invalid_response");
+            log.warn("Aviso de Stripe firmado pero ilegible");
             return ResponseEntity.badRequest().body(Map.of("codigo", "SOLICITUD_INVALIDA"));
         }
         Procesamiento resultado = recargas.procesar(aviso);
-        log.info("Aviso de Stripe {} ({}) → {}", aviso.eventoId(), evento.path("type").asText(), resultado);
+        log.info("Aviso de pago Stripe procesado: {}", resultado);
         return ResponseEntity.ok(Map.of("recibido", true, "resultado", resultado.name()));
     }
 }

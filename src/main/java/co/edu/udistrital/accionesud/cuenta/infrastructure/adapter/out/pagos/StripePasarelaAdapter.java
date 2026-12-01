@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 
 /**
  * Stripe Checkout por su API REST ({@code POST /v1/checkout/sessions}), sin SDK.
@@ -134,7 +135,7 @@ public class StripePasarelaAdapter implements PasarelaPagosPort {
         try {
             return Optional.of(sesion(enviar(solicitud, "consultar la sesión de pago")));
         } catch (PasarelaNoDisponibleException e) {
-            log.warn("No se pudo consultar la sesión {} en Stripe: {}", referencia, e.getMessage());
+            log.warn("No se pudo consultar una sesión de pago en Stripe");
             return Optional.empty();
         }
     }
@@ -154,38 +155,48 @@ public class StripePasarelaAdapter implements PasarelaPagosPort {
             try {
                 respuesta = http.send(solicitud, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             } catch (IOException e) {
+                ObservabilityEvents.providerFailure("stripe_payments", operacion(accion), "connection_error");
                 // Resultado incierto (Stripe pudo haberla recibido): se repite con la misma clave.
                 if (quedanIntentos) {
-                    log.warn("Sin respuesta de Stripe al {} (intento {}): {}; se reintenta", accion, intento + 1,
-                            e.getMessage());
+                    log.warn("Stripe no respondió a la operación de pago; se reintenta");
                     pausa = esperar(pausa);
                     continue;
                 }
-                throw new PasarelaNoDisponibleException("Stripe no respondió al " + accion, e);
+                throw new PasarelaNoDisponibleException("Stripe no respondió al checkout");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                ObservabilityEvents.providerFailure("stripe_payments", operacion(accion), "interrupted");
                 throw new PasarelaNoDisponibleException("Se interrumpió la llamada a Stripe", e);
             }
 
             int status = respuesta.statusCode();
             if (status / 100 == 2) {
-                return leer(respuesta.body());
+                try { return leer(respuesta.body()); }
+                catch (RuntimeException ex) {
+                    ObservabilityEvents.providerFailure("stripe_payments", operacion(accion), "invalid_response");
+                    throw ex;
+                }
             }
+            ObservabilityEvents.providerFailure("stripe_payments", operacion(accion), "http_" + status);
             ErrorStripe error = ErrorStripe.de(json, respuesta);
             if (esReintentable(status, error) && quedanIntentos) {
-                log.warn("Stripe respondió {} al {} (intento {}, {}); se reintenta", status, accion, intento + 1, error);
+                log.warn("Stripe respondió con error transitorio; se reintenta");
                 pausa = esperar(pausa);
                 continue;
             }
             if (status == 401 || status == 403) {
-                log.error("Stripe rechazó la clave al {} ({}): revisa STRIPE_SECRET_KEY y sus permisos ({})",
-                        accion, status, error);
+                log.error("Stripe rechazó la autenticación de la aplicación");
             } else {
-                log.warn("Stripe respondió {} al {} ({})", status, accion, error);
+                log.warn("Stripe rechazó una operación de pago");
             }
-            throw new PasarelaNoDisponibleException("Stripe rechazó la solicitud (" + status
-                    + (error.type() == null ? "" : ", " + error.type()) + ")");
+            throw new PasarelaNoDisponibleException("Stripe rechazó la solicitud (HTTP " + status + ")");
         }
+    }
+
+    private String operacion(String accion) {
+        if (accion.contains("crear")) return "checkout.create";
+        if (accion.contains("consultar")) return "checkout.read";
+        return "checkout.operation";
     }
 
     /**

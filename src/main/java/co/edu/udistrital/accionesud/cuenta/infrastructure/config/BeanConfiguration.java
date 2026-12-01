@@ -13,6 +13,8 @@ import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.out.pagos.Pasa
 import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.out.pagos.StripePasarelaAdapter;
 import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.out.persistence.CuentaFondosEnMemoriaAdapter;
 import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.out.persistence.CuentaFondosJdbcAdapter;
+import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.out.persistence.InMemoryPortafolioRepository;
+import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.out.persistence.PortafolioJdbcRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -29,6 +31,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -75,7 +78,7 @@ public class BeanConfiguration {
     public PasarelaPagosPort pasarelaStripe(PagosProperties properties, ObjectMapper json) {
         PagosProperties.Stripe stripe = properties.getStripe();
         Duration timeout = Duration.ofSeconds(stripe.getTimeoutSegundos());
-        log.info("Recarga con pasarela: Stripe ({})", stripe.getBaseUrl());
+        log.info("Recarga con pasarela Stripe habilitada");
         return new StripePasarelaAdapter(HttpClient.newBuilder().connectTimeout(timeout).build(), json,
                 stripe.getBaseUrl(), stripe.getSecretKey(), stripe.getUrlExito(), stripe.getUrlCancelacion(),
                 timeout);
@@ -106,6 +109,24 @@ public class BeanConfiguration {
                                            TrazabilidadPort trazabilidad) {
         return new RecargasService(fondos, pasarela, saldos, transaccion, auditoria, eventos, trazabilidad,
                 Clock.systemUTC());
+    }
+
+    /**
+     * Fuente de posiciones del portafolio: con base de datos lee las posiciones reales del
+     * inversionista ({@code posicion} + {@code cuenta_corretaje} + {@code accion}); sin ella se usa
+     * el repositorio en memoria autodetectado. Es {@code @Primary} para prevalecer sobre el
+     * componente en memoria cuando hay persistencia.
+     */
+    @Bean
+    @Primary
+    public PortafolioRepositoryPort portafolioRepositoryPort(ObjectProvider<JdbcTemplate> jdbc,
+                                                             InMemoryPortafolioRepository enMemoria) {
+        JdbcTemplate plantilla = jdbc.getIfUnique();
+        if (plantilla == null) {
+            log.info("Sin base de datos: el portafolio se consulta desde el repositorio en memoria");
+            return enMemoria;
+        }
+        return new PortafolioJdbcRepository(plantilla);
     }
 
     @Bean
