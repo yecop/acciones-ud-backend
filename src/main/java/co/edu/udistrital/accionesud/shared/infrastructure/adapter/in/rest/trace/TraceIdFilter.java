@@ -5,6 +5,9 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -17,6 +20,8 @@ import java.util.regex.Pattern;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TraceIdFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(TraceIdFilter.class);
 
     public static final String HEADER = "X-Trace-Id";
     public static final String MDC_KEY = "traceId";
@@ -31,12 +36,23 @@ public class TraceIdFilter extends OncePerRequestFilter {
         String traceId = resolverTraceId(request.getHeader(HEADER));
         request.setAttribute(ATRIBUTO, traceId);
         response.setHeader(HEADER, traceId);
+        String previo = MDC.get(MDC_KEY);
         MDC.put(MDC_KEY, traceId);
         try {
             filterChain.doFilter(request, response);
         } finally {
-            MDC.remove(MDC_KEY);
+            log.info("http.request.completed method={} status={}", metodoSeguro(request.getMethod()), response.getStatus());
+            restaurar(MDC_KEY, previo);
         }
+    }
+
+    private String metodoSeguro(String method) {
+        return java.util.Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS").contains(method)
+                ? method : "UNKNOWN";
+    }
+
+    private void restaurar(String clave, String valor) {
+        if (valor == null) MDC.remove(clave); else MDC.put(clave, valor);
     }
 
     private String resolverTraceId(String valorRecibido) {

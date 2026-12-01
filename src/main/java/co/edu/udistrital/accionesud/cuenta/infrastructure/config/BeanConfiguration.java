@@ -75,7 +75,7 @@ public class BeanConfiguration {
     public PasarelaPagosPort pasarelaStripe(PagosProperties properties, ObjectMapper json) {
         PagosProperties.Stripe stripe = properties.getStripe();
         Duration timeout = Duration.ofSeconds(stripe.getTimeoutSegundos());
-        log.info("Recarga con pasarela: Stripe ({})", stripe.getBaseUrl());
+        log.info("Recarga con pasarela Stripe habilitada");
         return new StripePasarelaAdapter(HttpClient.newBuilder().connectTimeout(timeout).build(), json,
                 stripe.getBaseUrl(), stripe.getSecretKey(), stripe.getUrlExito(), stripe.getUrlCancelacion(),
                 timeout);

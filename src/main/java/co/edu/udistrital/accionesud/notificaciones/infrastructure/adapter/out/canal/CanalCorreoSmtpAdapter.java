@@ -15,6 +15,7 @@ import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 
 import java.util.Objects;
 
@@ -70,16 +71,20 @@ public class CanalCorreoSmtpAdapter implements CanalEnvioPort {
         try {
             mailSender.send(mensaje);
         } catch (MailParseException | MailPreparationException e) {
-            throw EnvioFallidoException.permanente("El correo no se pudo construir: " + e.getMessage(), e);
+            ObservabilityEvents.providerFailure("smtp", "email.send", "invalid_request");
+            throw EnvioFallidoException.permanente("El correo no se pudo construir");
         } catch (MailAuthenticationException e) {
-            throw EnvioFallidoException.temporal("El servidor SMTP rechazó las credenciales", e);
+            ObservabilityEvents.providerFailure("smtp", "email.send", "authentication_error");
+            throw EnvioFallidoException.temporal("El servidor SMTP rechazó las credenciales");
         } catch (MailSendException e) {
+            ObservabilityEvents.providerFailure("smtp", "email.send", "delivery_error");
             if (direccionRechazada(e)) {
-                throw EnvioFallidoException.permanente("El servidor SMTP rechazó la dirección de destino", e);
+                throw EnvioFallidoException.permanente("El servidor SMTP rechazó la dirección de destino");
             }
-            throw EnvioFallidoException.temporal("El servidor SMTP no aceptó el correo: " + e.getMessage(), e);
+            throw EnvioFallidoException.temporal("El servidor SMTP no aceptó el correo");
         } catch (MailException e) {
-            throw EnvioFallidoException.temporal("Error SMTP: " + e.getMessage(), e);
+            ObservabilityEvents.providerFailure("smtp", "email.send", ObservabilityEvents.outcome(e));
+            throw EnvioFallidoException.temporal("Error al enviar el correo");
         }
     }
 

@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.mercado.domain.model.EstadisticasCuota;
 import co.edu.udistrital.accionesud.mercado.domain.model.TokenBucket;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.LimitadorCuotaPort;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.RelojPort;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -112,6 +113,7 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
     }
 
     private void emitirAlarma(Instant ahora, Ventana ventana) {
+        ObservabilityEvents.quotaExhausted(proveedorNormalizado(), "market_data.request");
         if (ultimaAlarma != null && Duration.between(ultimaAlarma, ahora).compareTo(ESPACIO_ENTRE_ALARMAS) < 0) {
             return;
         }
@@ -121,6 +123,15 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
                         + "Llamadas en la ventana: {}, rechazadas acumuladas: {}",
                 marcadorAlarma, ventana.tope, ventana.limite.llamadas(), ventana.limite.periodo(),
                 ventana.llamadas.size(), llamadasRechazadas);
+    }
+
+    private String proveedorNormalizado() {
+        String valor = proveedor.toLowerCase(Locale.ROOT);
+        if (valor.contains("alpaca")) return "alpaca";
+        if (valor.contains("alpha")) return "alpha_vantage";
+        if (valor.contains("finnhub")) return "finnhub";
+        if (valor.contains("polygon")) return "polygon";
+        return "unknown";
     }
 
     /** Estado de un límite: balde de fichas + registro de llamadas en la ventana móvil. */

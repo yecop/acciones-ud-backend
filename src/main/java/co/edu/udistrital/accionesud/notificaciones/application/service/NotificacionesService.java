@@ -173,8 +173,8 @@ public class NotificacionesService
             boolean reintentable = !(e instanceof EnvioFallidoException f) || f.reintentable();
             int maxIntentos = reintentable ? politica.maxIntentos() : envio.intentos() + 1;
             resultado = envio.fallido(describir(e), reloj.instant(), maxIntentos, politica.esperaBase());
-            log.log(System.Logger.Level.WARNING, "Falló el envío {0} de la notificación {1} (intento {2}, {3}): {4}",
-                    envio.canal(), notificacion.id(), resultado.intentos(), resultado.estado(), e.getMessage());
+            log.log(System.Logger.Level.WARNING, "Falló el envío de una notificación (canal {0}, intento {1}, estado {2}, tipo {3})",
+                    envio.canal(), resultado.intentos(), resultado.estado(), e.getClass().getSimpleName());
         }
         EnvioNotificacion guardar = resultado;
         try {

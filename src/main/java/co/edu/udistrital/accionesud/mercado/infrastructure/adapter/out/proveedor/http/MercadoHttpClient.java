@@ -2,6 +2,7 @@ package co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedo
 
 import co.edu.udistrital.accionesud.mercado.domain.port.out.RelojPort;
 import co.edu.udistrital.accionesud.mercado.infrastructure.config.MercadosProperties;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -63,15 +64,19 @@ public class MercadoHttpClient {
      * @return el JSON parseado, o vacío si la consulta falla.
      */
     public Optional<JsonNode> getJson(String url, Map<String, String> cabeceras) {
+        return getJson(url, cabeceras, proveedor(url));
+    }
+
+    public Optional<JsonNode> getJson(String url, Map<String, String> cabeceras, String proveedor) {
         if (cacheConfig.isEnabled()) {
             Optional<JsonNode> enCache = leerDeCache(url);
             if (enCache.isPresent()) {
-                log.debug("Cache HIT para {}", url);
+                log.debug("Cache HIT de proveedor de mercado");
                 return enCache;
             }
         }
 
-        Optional<JsonNode> respuesta = ejecutarGet(url, cabeceras);
+        Optional<JsonNode> respuesta = ejecutarGet(url, cabeceras, proveedor);
         if (cacheConfig.isEnabled() && respuesta.isPresent()) {
             guardarEnCache(url, respuesta.get());
         }
@@ -86,7 +91,11 @@ public class MercadoHttpClient {
      * @return el JSON parseado, o vacío si la consulta falla (el motivo queda en el log).
      */
     public Optional<JsonNode> getJsonSinCache(String url, Map<String, String> cabeceras) {
-        return ejecutarGet(url, cabeceras);
+        return getJsonSinCache(url, cabeceras, proveedor(url));
+    }
+
+    public Optional<JsonNode> getJsonSinCache(String url, Map<String, String> cabeceras, String proveedor) {
+        return ejecutarGet(url, cabeceras, proveedor);
     }
 
     /** Invalida toda la caché (útil para pruebas o refresco manual). */
@@ -111,7 +120,7 @@ public class MercadoHttpClient {
         cache.put(url, new Entrada(valor, expiraEn));
     }
 
-    private Optional<JsonNode> ejecutarGet(String url, Map<String, String> cabeceras) {
+    private Optional<JsonNode> ejecutarGet(String url, Map<String, String> cabeceras, String proveedor) {
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(url))
@@ -124,18 +133,37 @@ public class MercadoHttpClient {
                     httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
 
             if (respuesta.statusCode() / 100 != 2) {
-                log.warn("Respuesta no exitosa de {} (status {})", url, respuesta.statusCode());
+                ObservabilityEvents.providerFailure(proveedor, "market_data.get", "http_" + respuesta.statusCode());
                 return Optional.empty();
             }
-            return Optional.of(objectMapper.readTree(respuesta.body()));
+            JsonNode body = objectMapper.readTree(respuesta.body());
+            if (body == null || body.isMissingNode() || body.isNull()) {
+                ObservabilityEvents.providerFailure(proveedor, "market_data.get", "invalid_response");
+                return Optional.empty();
+            }
+            return Optional.of(body);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            log.warn("Consulta interrumpida a {}", url);
+            ObservabilityEvents.providerFailure(proveedor, "market_data.get", "interrupted");
             return Optional.empty();
         } catch (Exception e) {
-            log.warn("Error consultando {}: {}", url, e.getMessage());
+            String outcome = e instanceof java.net.http.HttpTimeoutException ? "timeout"
+                    : e instanceof com.fasterxml.jackson.core.JsonProcessingException ? "invalid_response" : "connection_error";
+            ObservabilityEvents.providerFailure(proveedor, "market_data.get", outcome);
             return Optional.empty();
         }
+    }
+
+    private String proveedor(String url) {
+        String host;
+        try { host = URI.create(url).getHost(); } catch (RuntimeException ex) { return "unknown"; }
+        if (host == null) return "unknown";
+        String normalized = host.toLowerCase(java.util.Locale.ROOT);
+        if (normalized.contains("alpaca")) return "alpaca_market_data";
+        if (normalized.contains("alphavantage")) return "alpha_vantage";
+        if (normalized.contains("finnhub")) return "finnhub";
+        if (normalized.contains("polygon")) return "polygon";
+        return "unknown";
     }
 
     /** Entrada de caché: valor JSON y su instante de expiración. */

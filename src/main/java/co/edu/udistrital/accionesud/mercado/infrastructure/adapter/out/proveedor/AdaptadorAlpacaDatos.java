@@ -87,7 +87,7 @@ public class AdaptadorAlpacaDatos implements DatosMercadoPort {
                 "APCA-API-KEY-ID", config.getApiKey(),
                 "APCA-API-SECRET-KEY", config.getApiSecret());
 
-        JsonNode respuesta = httpClient.getJsonSinCache(url, cabeceras)
+        JsonNode respuesta = httpClient.getJsonSinCache(url, cabeceras, "alpaca_market_data")
                 .orElseThrow(() -> new ProveedorNoDisponibleException("Alpaca no respondió correctamente"));
 
         // Alpaca devuelve { "AAPL": {...}, ... }; algunas versiones lo anidan en "snapshots".
@@ -97,6 +97,8 @@ public class AdaptadorAlpacaDatos implements DatosMercadoPort {
         for (String ticker : tickers) {
             JsonNode snapshot = snapshots.get(ticker);
             if (snapshot == null || snapshot.isNull()) {
+                co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                        .providerFailure("alpaca_market_data", "market_data.snapshot", "invalid_response");
                 log.debug("Alpaca no devolvió snapshot para {}", ticker);
                 continue;
             }
