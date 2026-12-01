@@ -53,6 +53,7 @@ jobs:
               "PerfilIntegrationTest",
               "MigracionesIntegrationTest",
               "ConfiguracionMercadoPostgresIntegrationTest",
+              "AdministracionPostgresIntegrationTest",
               "RedisCotizacionCacheAdapterIntegrationTest",
               "AuditoriaPostgresIntegrationTest",
               "NotificacionesPostgresIntegrationTest",

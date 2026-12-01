@@ -131,6 +131,12 @@ para validar `clean verify` en CI.
 | POST | `/api/v1/auth/refresh` | rota el refresh token |
 | POST | `/api/v1/auth/logout` | revoca la sesión autenticada |
 | POST | `/api/v1/admin/altas/reintentar` | reintenta altas pendientes (rol ADMIN) |
+| GET | `/api/v1/admin/roles` | catálogo de roles (rol ADMIN) |
+| PUT | `/api/v1/admin/usuarios/{id}/rol` | asigna un rol del catálogo a un usuario (rol ADMIN) |
+| GET | `/api/v1/admin/comisionistas` | certificaciones de comisionistas (rol ADMIN) |
+| PUT | `/api/v1/admin/comisionistas/{id}/certificacion` | aprueba o actualiza una certificación (rol ADMIN) |
+| GET | `/api/v1/admin/parametros` | parámetros de negocio (rol ADMIN) |
+| PUT | `/api/v1/admin/parametros/{clave}` | actualiza un parámetro de negocio (rol ADMIN) |
 | POST | `/api/v1/ordenes` | crea orden MARKET o LIMIT; reserva efectivo o acciones (roles INVERSIONISTA y COMISIONISTA) |
 | POST | `/api/v1/ordenes/simulacion` | estima total, comisión y fondos; no crea órdenes ni reserva saldo |
 | GET | `/api/v1/perfil` | datos del inversionista autenticado (rol INVERSIONISTA) |
@@ -191,6 +197,8 @@ aplica. La simulación es de solo lectura: consulta saldo y posición, y no crea
 modifica/reserva saldo. Los parámetros `comision.porcentaje` y
 `comision.reparto.plataforma` se leen de `parametro_sistema` con caché breve; se acepta
 `comision.porcentaje.<CODIGO_MERCADO>` para sobrescribir el porcentaje global por mercado.
+El valor se puede cambiar en caliente con `PUT /api/v1/admin/parametros/{clave}` (rol ADMIN);
+la actualización invalida la caché para que la siguiente simulación use el valor nuevo.
 
 ### Creación de órdenes (SCRUM-38)
 
