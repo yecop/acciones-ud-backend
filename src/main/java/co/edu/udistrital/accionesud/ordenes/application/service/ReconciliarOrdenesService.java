@@ -30,6 +30,7 @@ import java.util.Optional;
  * finales dejan de reconciliarse y todo fallo del GET deja la orden en revisión.
  */
 public class ReconciliarOrdenesService implements ReconciliarOrdenesUseCase {
+    private static final System.Logger LOG = System.getLogger(ReconciliarOrdenesService.class.getName());
 
     private static final int MAX_TRAZA = 64;
 
@@ -62,7 +63,12 @@ public class ReconciliarOrdenesService implements ReconciliarOrdenesUseCase {
     @Override
     public void reconciliar() {
         for (OrdenLocal orden : ordenes.pendientesDeSincronizacion()) {
-            reconciliar(orden);
+            try {
+                reconciliar(orden);
+            } catch (RuntimeException e) {
+                // Una orden con problemas no debe frenar la reconciliación de las demás.
+                LOG.log(System.Logger.Level.ERROR, "No se pudo reconciliar la orden " + orden.clientOrderId(), e);
+            }
         }
     }
 

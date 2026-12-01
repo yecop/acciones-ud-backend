@@ -40,7 +40,12 @@ public class PublicadorEventosTrasCommitAdapter implements PublicadorEventosPort
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    entregar(evento);
+                    // Con una transacción exterior del adaptador, se entrega cuando ya soltó la conexión.
+                    if (EntregasPendientes.abiertas()) {
+                        EntregasPendientes.agregar(() -> entregar(evento));
+                    } else {
+                        entregar(evento);
+                    }
                 }
             });
             log.debug("Evento {} ({}) en espera del commit", evento.tipo(), evento.metadatos().id());
