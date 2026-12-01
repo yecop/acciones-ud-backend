@@ -9,7 +9,8 @@ son bajo demanda y JSON para inversionistas y comisionistas.
 - **ENTONCES:** el inversionista recibe solo su propia cuenta; el comisionista solo una cuenta con
   relación vigente y certificación activa. Usuarios sin rol admitido reciben 403; un comisionista sin
   relación vigente recibe 404.
-- **Verificación:** `reportesRespetanRolYAlcanceDeCuenta` (PG).
+- **Verificación:** `reportesRespetanRolYAlcanceDeCuenta` y
+  `comisionistaVeMovimientosAnterioresAlInicioDeLaRelacion` (PG).
 
 ### C2 — Contrato bajo demanda JSON
 

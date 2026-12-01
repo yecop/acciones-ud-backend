@@ -115,6 +115,18 @@ class ReportesPostgresIntegrationTest extends PostgresSpringSupport {
     }
 
     @Test
+    void comisionistaVeMovimientosAnterioresAlInicioDeLaRelacion() throws Exception {
+        jdbc.update("UPDATE asignacion_comisionista SET asignada_en=? WHERE comisionista_id=? AND inversionista_id=?",
+                Timestamp.from(DESDE.plusSeconds(3600)), comisionista, inversionista);
+        insertarMovimiento(cuenta, "DEPOSITO", "COMPLETADO", "10.00", "2026-01-01T00:15:00Z",
+                "2026-01-01T00:30:00Z");
+
+        reporteComisionista(comisionista, inversionista, DESDE, HASTA).andExpect(status().isOk())
+                .andExpect(jsonPath("$.movimientos.totalRegistros").value(1))
+                .andExpect(jsonPath("$.movimientos.montoCompletado").value("10.00"));
+    }
+
+    @Test
     void reporteJSONContieneGruposYAgregados() throws Exception {
         reporteUsuario(inversionista, DESDE, HASTA).andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()

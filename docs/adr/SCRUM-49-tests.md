@@ -3,6 +3,7 @@
 | Criterio | Test ejecutable | Datos/acción | Resultado comprobado | Tipo |
 |---|---|---|---|---|
 | C1 | `reportesRespetanRolYAlcanceDeCuenta` | Dos inversionistas, dos comisionistas, relación activa/finalizada; llamar con JWT de cada rol | INV solo propia cuenta; COM activa solo del cliente autorizado; 403 por rol no admitido; 404 relación ajena/finalizada | PG |
+| C1 | `comisionistaVeMovimientosAnterioresAlInicioDeLaRelacion` | Relación vigente con `asignada_en` posterior al depósito consultado | El comisionista autorizado ve el movimiento histórico del portafolio completo | PG |
 | C2 | `reporteJSONContieneGruposYAgregados` | GET ambas rutas con ventana válida | 200 JSON, todos los campos/grupos y los campos exactos de `resumenPorDia`; agregados de periodo y registros paginados | PG |
 | C3 | `totalesCoincidenConLasFilasFuente` | Fixtures de órdenes, transacciones, comisión y movimientos; comparar con SELECTs fuente independientes | Conteos, volúmenes brutos separados real/simulado, montos y desglose coinciden; joins no multiplican | PG |
 | C3, C11 | `agregadosNoCambianAlPaginar` | Solicitar páginas 0 y 1 | Filas distintas en orden estable; agregados de todo el periodo idénticos | PG |
