@@ -5,6 +5,7 @@ import co.edu.udistrital.accionesud.notificaciones.application.port.in.Reintenta
 import co.edu.udistrital.accionesud.shared.domain.evento.EventoDominio;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
 import org.slf4j.MDC;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,7 +45,7 @@ public class NotificacionesEventosListener {
                 }
             } catch (RuntimeException e) {
                 ObservabilityEvents.processFailure("procesar_evento_notificacion", ObservabilityEvents.outcome(e));
-                log.error("Falló el procesamiento del evento de dominio");
+                log.error("Falló el procesamiento del evento de dominio; {}", SafeExceptionDiagnostics.forLog(e));
             }
         }
     }
@@ -61,7 +62,7 @@ public class NotificacionesEventosListener {
                 ObservabilityEvents.processCompleted("reintentar_notificaciones");
             } catch (RuntimeException e) {
                 ObservabilityEvents.processFailure("reintentar_notificaciones", ObservabilityEvents.outcome(e));
-                log.error("Falló el ciclo de reintento de notificaciones");
+                log.error("Falló el ciclo de reintento de notificaciones; {}", SafeExceptionDiagnostics.forLog(e));
             }
         }
     }

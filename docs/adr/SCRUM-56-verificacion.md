@@ -35,3 +35,16 @@ matriz `SCRUM-56-tests.md` identifica las pruebas locales y el artefacto operaci
 - **Alcance externo C3/C4/C6:** DIFERIDO EXPLÍCITAMENTE fuera de SCRUM-56, según la decisión de usuario “Solo JSON stdout, collector y retención externos”. Los documentos actualizados no afirman ingestión, notificación del collector, destino ni purga aceptados.
 - **Ejecución real posterior a pull de main:** `AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify` terminó **BUILD SUCCESS; 774 tests, 0 failures, 0 errors, 155 skipped**. Los omitidos son PostgreSQL/Testcontainers por ausencia de Docker local.
 - **Límite de verificación:** falta el CI de GitHub correspondiente al commit con estos cambios; no se debe marcar la rama actual como verificada remotamente hasta que ese check termine verde.
+
+## Verificación independiente — revisión de diagnóstico interno
+
+| Criterio | Estado | Evidencia de esta revisión |
+|---|---|---|
+| C1 | **PASS** | Sin cambios en esta ronda; suite completa vuelve a pasar. |
+| C2 | **PASS** | `CriticalSchedulerTraceIntegrationTest` valida diagnóstico interno limitado y ausencia de mensaje/Throwable para seis jobs. |
+| C3 | **PASS con alcance delimitado** | Suite completa pasa; recepción/regla externa sigue expresamente diferida y pendiente de documentación en Jira. |
+| C4 | **PASS** | Suite completa pasa e incluye el limitador de cuota corregido. |
+| C5 | **PASS** | Tests dirigidos (11/11) y `clean verify` (776 tests, 0 fallos); handler interno conserva tipo/frames y proveedor solo tipo sin mensaje/causa/Throwable. |
+| C6 | **PASS local** | Suite completa pasa; destino/retención externos siguen diferidos y pendientes de documentación en Jira. |
+
+**Riesgos residuales:** 155 pruebas PostgreSQL/Testcontainers omitidas por falta de Docker local; checks CI del nuevo commit todavía pendientes; evidencia del collector y actualización de SCRUM-56/SCRUM-57 requieren entorno/integración Jira disponibles. No se cierra la revisión hasta obtener aprobación del PR.

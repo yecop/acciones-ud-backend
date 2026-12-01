@@ -33,6 +33,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
+import org.springframework.web.servlet.HandlerMapping;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -178,22 +180,17 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> manejarErrorInterno(Exception ex, HttpServletRequest request) {
         if (esFalloProveedor(ex)) {
             ObservabilityEvents.providerFailure(proveedor(ex), "http.request", ObservabilityEvents.outcome(ex));
-            log.error("Fallo de proveedor durante una solicitud HTTP");
+            log.error("Fallo de proveedor durante una solicitud HTTP; {}", SafeExceptionDiagnostics.forLog(ex));
         } else {
-            log.error("Fallo interno durante una solicitud HTTP; método={}", metodoSeguro(request.getMethod()));
+            log.error("Fallo interno durante una solicitud HTTP; método={}, ruta={}; {}",
+                    metodoSeguro(request.getMethod()), rutaSegura(request), SafeExceptionDiagnostics.forLog(ex));
         }
         return respuesta(HttpStatus.INTERNAL_SERVER_ERROR, CodigoError.ERROR_INTERNO,
                 List.of(), Map.of(), request);
     }
 
     private boolean esFalloProveedor(Throwable error) {
-        for (Throwable actual = error; actual != null; actual = actual.getCause()) {
-            String tipo = actual.getClass().getName();
-            if (tipo.contains("PasarelaNoDisponible") || tipo.contains("ProveedorNoDisponible")
-                    || tipo.contains("BrokerNoDisponible") || tipo.contains("HttpTimeoutException")
-                    || tipo.startsWith("java.net.") || tipo.startsWith("javax.mail.")) return true;
-        }
-        return false;
+        return SafeExceptionDiagnostics.isProviderFailure(error);
     }
 
     private String proveedor(Throwable error) {
@@ -207,6 +204,13 @@ public class GlobalExceptionHandler {
     private String metodoSeguro(String method) {
         return Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS").contains(method)
                 ? method : "UNKNOWN";
+    }
+
+    private String rutaSegura(HttpServletRequest request) {
+        Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        if (pattern instanceof String ruta && !ruta.isBlank()) return ruta;
+        String ruta = request.getRequestURI();
+        return ruta == null || ruta.isBlank() ? "UNKNOWN" : ruta;
     }
 
     private ResponseEntity<ErrorResponse> respuesta(HttpStatus status, CodigoError codigo,

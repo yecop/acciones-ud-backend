@@ -11,6 +11,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -65,7 +66,7 @@ public class StripeWebhookController {
             aviso = StripeEventoTraductor.traducir(evento);
         } catch (IOException | IllegalArgumentException e) {
             ObservabilityEvents.providerFailure("stripe_payments", "webhook.parse", "invalid_response");
-            log.warn("Aviso de Stripe firmado pero ilegible");
+            log.warn("Aviso de Stripe firmado pero ilegible; {}", SafeExceptionDiagnostics.typeOnly(e));
             return ResponseEntity.badRequest().body(Map.of("codigo", "SOLICITUD_INVALIDA"));
         }
         Procesamiento resultado = recargas.procesar(aviso);

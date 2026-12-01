@@ -71,9 +71,13 @@ class CriticalSchedulerTraceIntegrationTest {
     @Test
     void seisJobsEmitenFalloCorrelacionadoYRestauranMdc() {
         Logger logger = (Logger) LoggerFactory.getLogger("observability.events");
+        Logger rootLogger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         ListAppender<ILoggingEvent> appender = new SnapshotListAppender();
+        ListAppender<ILoggingEvent> diagnosticsAppender = new ListAppender<>();
         appender.start();
+        diagnosticsAppender.start();
         logger.addAppender(appender);
+        rootLogger.addAppender(diagnosticsAppender);
         String parentTrace = "00000000-0000-0000-0000-000000000001";
         MDC.put("traceId", parentTrace);
         try {
@@ -110,11 +114,22 @@ class CriticalSchedulerTraceIntegrationTest {
                 assertThat(e.getThrowableProxy()).isNull();
                 assertThat(e.getFormattedMessage()).doesNotContain("canario externo");
             });
+            List<ILoggingEvent> diagnosticLogs = diagnosticsAppender.list.stream()
+                    .filter(event -> !"observability.events".equals(event.getLoggerName())
+                            && event.getFormattedMessage().contains("errorType=java.lang.IllegalStateException"))
+                    .toList();
+            assertThat(diagnosticLogs).hasSize(6).allSatisfy(event -> {
+                assertThat(event.getFormattedMessage()).contains("stackFrames=[")
+                        .doesNotContain("canario externo");
+                assertThat(event.getThrowableProxy()).isNull();
+            });
             assertThat(MDC.get("traceId")).isEqualTo(parentTrace);
         } finally {
             MDC.clear();
             logger.detachAppender(appender);
+            rootLogger.detachAppender(diagnosticsAppender);
             appender.stop();
+            diagnosticsAppender.stop();
         }
     }
 

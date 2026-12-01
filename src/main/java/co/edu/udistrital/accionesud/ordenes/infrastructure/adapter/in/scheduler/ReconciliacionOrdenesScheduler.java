@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
 
 /**
  * Cierra la ventana entre «persistir» y «guardar»: solo consulta por {@code client_order_id}, nunca
@@ -31,7 +32,7 @@ public class ReconciliacionOrdenesScheduler {
             } catch (RuntimeException e) {
                 // Un fallo del proveedor no debe detener el scheduler: se reintenta en el próximo ciclo.
                 ObservabilityEvents.processFailure("reconciliar_ordenes_alpaca", ObservabilityEvents.outcome(e));
-                log.warn("Reconciliación de órdenes Alpaca no completada");
+                log.warn("Reconciliación de órdenes Alpaca no completada; {}", SafeExceptionDiagnostics.forLog(e));
             }
         }
     }

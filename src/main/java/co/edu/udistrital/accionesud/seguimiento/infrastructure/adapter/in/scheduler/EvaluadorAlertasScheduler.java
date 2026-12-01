@@ -3,6 +3,7 @@ package co.edu.udistrital.accionesud.seguimiento.infrastructure.adapter.in.sched
 import co.edu.udistrital.accionesud.seguimiento.application.port.in.EvaluarAlertasUseCase;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -38,7 +39,7 @@ public class EvaluadorAlertasScheduler {
                 ObservabilityEvents.processCompleted("evaluar_alertas");
             } catch (RuntimeException e) {
                 ObservabilityEvents.processFailure("evaluar_alertas", ObservabilityEvents.outcome(e));
-                log.warn("Falló la evaluación de alertas de precio");
+                log.warn("Falló la evaluación de alertas de precio; {}", SafeExceptionDiagnostics.forLog(e));
             }
         }
     }

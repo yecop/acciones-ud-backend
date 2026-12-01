@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -74,7 +75,7 @@ public class StripeSuscripcionesWebhookController {
             aviso = StripeEventoSuscripcionTraductor.traducir(evento);
         } catch (IOException | IllegalArgumentException e) {
             ObservabilityEvents.providerFailure("stripe_subscriptions", "webhook.parse", "invalid_response");
-            log.warn("Aviso de suscripción firmado pero ilegible");
+            log.warn("Aviso de suscripción firmado pero ilegible; {}", SafeExceptionDiagnostics.typeOnly(e));
             return error(request, HttpStatus.BAD_REQUEST, "SOLICITUD_INVALIDA", "El aviso de Stripe no se pudo leer");
         }
         ResultadoEvento resultado = avisos.procesar(aviso);

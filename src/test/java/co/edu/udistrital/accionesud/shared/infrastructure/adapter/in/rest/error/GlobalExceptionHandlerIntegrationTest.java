@@ -1,9 +1,13 @@
 package co.edu.udistrital.accionesud.shared.infrastructure.adapter.in.rest.error;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import co.edu.udistrital.accionesud.auth.infrastructure.config.AuthProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -122,15 +126,32 @@ class GlobalExceptionHandlerIntegrationTest {
 
     @Test
     void responde500SinExponerDetalleInterno() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/v1/test/error")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_INVERSIONISTA"))))
-                .andExpect(status().isInternalServerError())
-                .andReturn();
+        Logger logger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            MvcResult result = mockMvc.perform(get("/api/v1/test/error")
+                            .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_INVERSIONISTA"))))
+                    .andExpect(status().isInternalServerError())
+                    .andReturn();
 
-        JsonNode cuerpo = verificarContrato(result, 500, "ERROR_INTERNO", "/api/v1/test/error");
-        assertThat(cuerpo.get("mensaje").asText()).doesNotContain("fallo simulado");
-        assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .doesNotContain("fallo simulado");
+            JsonNode cuerpo = verificarContrato(result, 500, "ERROR_INTERNO", "/api/v1/test/error");
+            assertThat(cuerpo.get("mensaje").asText()).doesNotContain("fallo simulado");
+            assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                    .doesNotContain("fallo simulado");
+
+            ILoggingEvent log = appender.list.stream()
+                    .filter(event -> event.getFormattedMessage().contains("Fallo interno durante"))
+                    .findFirst().orElseThrow();
+            assertThat(log.getFormattedMessage()).contains("método=GET", "ruta=/api/v1/test/error",
+                    "errorType=java.lang.IllegalStateException", "stackFrames=[")
+                    .doesNotContain("fallo simulado");
+            assertThat(log.getThrowableProxy()).isNull();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     private JsonNode verificarContrato(MvcResult result, int status, String codigo,

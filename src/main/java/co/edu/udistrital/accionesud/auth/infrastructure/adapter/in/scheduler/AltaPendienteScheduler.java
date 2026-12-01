@@ -3,6 +3,7 @@ package co.edu.udistrital.accionesud.auth.infrastructure.adapter.in.scheduler;
 import co.edu.udistrital.accionesud.auth.application.port.in.ReintentarAltasPendientesUseCase;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -31,7 +32,7 @@ public class AltaPendienteScheduler {
                 ObservabilityEvents.processCompleted("reintentar_altas_pendientes");
             } catch (RuntimeException e) {
                 ObservabilityEvents.processFailure("reintentar_altas_pendientes", ObservabilityEvents.outcome(e));
-                log.error("Falló el reintento de altas pendientes");
+                log.error("Falló el reintento de altas pendientes; {}", SafeExceptionDiagnostics.forLog(e));
             }
         }
     }

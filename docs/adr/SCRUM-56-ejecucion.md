@@ -98,3 +98,25 @@ AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify
 Resultado: **BUILD SUCCESS; 774 tests, 0 failures, 0 errors, 155 skipped**. Las omitidas son suites PostgreSQL/Testcontainers por Docker no disponible localmente. El CI de GitHub posterior al push debe confirmar la rama actualizada.
 
 Al fortalecer la aserción del log legacy, una reejecución completa detectó que el appender contaba también los cuatro logs INFO de inicialización; el test fue corregido para contar solo los mensajes `ALARMA_CUOTA_`. La ejecución dirigida posterior pasó (**1 test, 0 failures, 0 errors, 0 skipped**). El CI completo del commit corregido sigue siendo la verificación final de la rama.
+
+## Cambios solicitados en revisión del PR #34: diagnóstico interno (2026-12-01)
+
+La revisión aceptó el rate limit de cuota, pero señaló que eliminar todos los stacktraces impedía diagnosticar errores internos. `SafeExceptionDiagnostics` registra para errores internos el tipo y hasta cinco frames (`clase.método#línea`), sin mensaje, causa ni objeto `Throwable`; errores de proveedor registran solo el tipo. `GlobalExceptionHandler` añade método y plantilla de ruta segura. Schedulers/listeners usan el mismo diagnóstico; Stripe registra solo tipo al rechazar webhooks.
+
+Pruebas dirigidas con clave JWT sintética:
+
+```text
+AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B -Dtest=GlobalExceptionHandlerIntegrationTest,CriticalSchedulerTraceIntegrationTest,SecretRedactionIntegrationTest,SafeExceptionDiagnosticsTest test
+```
+
+Resultado: **BUILD SUCCESS; 11 tests, 0 failures, 0 errors, 0 skipped**.
+
+Verificación completa escalada:
+
+```text
+AUTH_JWT_SECRET=scrum56-test-only-no-service-credential ./mvnw -B clean verify
+```
+
+Resultado: **BUILD SUCCESS; 776 tests, 0 failures, 0 errors, 155 skipped**. Los omitidos son pruebas PostgreSQL/Testcontainers que requieren Docker local. Esta ejecución no reemplaza los checks remotos del commit pendiente de push.
+
+El registro en Jira de que collector, destinos, reglas de alarma y retención se difieren a SCRUM-57 sigue pendiente: esta sesión no dispone de integración Jira conectada. Texto propuesto para SCRUM-56 y SCRUM-57: “La aceptación operacional de ingestión, destinos, reglas/notificación de alarmas y retención/purga del collector queda diferida de SCRUM-56 y se dará seguimiento en SCRUM-57; SCRUM-56 entrega el productor JSON/eventos y no declara validada la aceptación externa”. No se afirma que Jira haya sido actualizado.

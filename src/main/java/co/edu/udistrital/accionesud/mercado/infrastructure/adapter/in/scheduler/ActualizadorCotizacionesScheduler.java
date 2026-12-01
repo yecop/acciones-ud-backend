@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.function.Supplier;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.SafeExceptionDiagnostics;
 import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 
 /**
@@ -56,7 +57,7 @@ public class ActualizadorCotizacionesScheduler {
             } catch (RuntimeException e) {
                 // Nunca dejar que una excepción detenga el planificador.
                 ObservabilityEvents.processFailure(operacion, ObservabilityEvents.outcome(e));
-                log.error("Falló el ciclo de cotizaciones {}", grupo);
+                log.error("Falló el ciclo de cotizaciones {}; {}", grupo, SafeExceptionDiagnostics.forLog(e));
             }
         }
     }

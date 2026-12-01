@@ -33,6 +33,9 @@ class SecretRedactionIntegrationTest {
             assertThat(appender.list).isNotEmpty();
             assertThat(appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList().toString())
                     .doesNotContain(canary, "provider message", "provider cause");
+            assertThat(appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList().toString())
+                    .contains("errorType=co.edu.udistrital.accionesud.cuenta.domain.exception.PasarelaNoDisponibleException")
+                    .doesNotContain("stackFrames=[");
             assertThat(appender.list).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
             assertThat(appender.list).anySatisfy(event -> assertThat(event.getMDCPropertyMap())
                     .containsEntry("event", "provider.request.failed"));
