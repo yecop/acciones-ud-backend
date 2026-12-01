@@ -25,6 +25,7 @@ import co.edu.udistrital.accionesud.shared.application.port.out.TrazabilidadPort
 import co.edu.udistrital.accionesud.ordenes.domain.service.CalculadoraComision;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesInternacionalSimuladoAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.broker.BrokerOrdenesPorMercadoAdapter;
+import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.AvisoCambioParametrosTrasCommitAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.mercado.PrecioSimulacionAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaJdbcAdapter;
 import co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.parametros.ParametrosSistemaMemoriaAdapter;
@@ -72,7 +73,7 @@ public class OrdenesBeansConfig {
     /** Conecta la administración de parámetros con la caché de {@link ParametrosPort} (SCRUM-48). */
     @Bean
     public AvisoCambioParametrosPort avisoCambioParametros(ParametrosPort parametros) {
-        return clave -> parametros.invalidar();
+        return new AvisoCambioParametrosTrasCommitAdapter(parametros);
     }
 
     @Bean

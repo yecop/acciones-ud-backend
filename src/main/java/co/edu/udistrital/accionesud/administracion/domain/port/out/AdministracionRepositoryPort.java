@@ -25,8 +25,11 @@ public interface AdministracionRepositoryPort {
 
     void actualizarRol(UUID usuarioId, short rolId);
 
-    /** Administradores activos distintos del usuario indicado (para no dejar el sistema sin ADMIN). */
-    long contarOtrosAdministradoresActivos(UUID usuarioId);
+    /**
+     * Bloquea las filas de administradores activos y devuelve cuántos son distintos del usuario.
+     * Debe llamarse dentro de la transacción que cambia el rol.
+     */
+    long bloquearYContarOtrosAdministradoresActivos(UUID usuarioId);
 
     List<CertificacionComisionista> listarComisionistas();
 

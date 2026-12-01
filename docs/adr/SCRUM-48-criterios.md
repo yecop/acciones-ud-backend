@@ -64,9 +64,11 @@ Convención: **U** = test unitario, **CTX** = test de contexto/Spring, **PG** = 
 ### C9 — Siempre queda un administrador activo [ADR D6]
 
 - **QUÉ:** al retirar `ADMIN` debe existir otro `ADMIN` activo.
-- **CUÁNDO:** el usuario es el único `ADMIN` activo.
+- **CUÁNDO:** el usuario es el único `ADMIN` activo o dos solicitudes simultáneas intentan quitar
+  el rol a los dos últimos administradores.
 - **ENTONCES:** 409 `ULTIMO_ADMINISTRADOR`; el rol no cambia.
-- **Verificación:** `ultimoAdministradorSeRechaza` (U), `dejarSinAdministradoresDevuelve409` (CTX).
+- **Verificación:** `ultimoAdministradorSeRechaza` (U), `dejarSinAdministradoresDevuelve409` (CTX),
+  `retirosConcurrentesDeLosDosUltimosAdministradoresConservanUno` (PG).
 
 ### C10 — Solo usuarios activos [ADR D6]
 
@@ -135,10 +137,12 @@ Convención: **U** = test unitario, **CTX** = test de contexto/Spring, **PG** = 
 
 ### C19 — La caché no oculta el cambio [ADR D11]
 
-- **QUÉ:** tras actualizar un parámetro se invalida la caché de `ParametrosPort`.
+- **QUÉ:** tras actualizar un parámetro se invalida la caché de `ParametrosPort` después del commit;
+  un rollback no la invalida.
 - **CUÁNDO:** el lector ya había cacheado el valor anterior.
 - **ENTONCES:** la siguiente lectura devuelve el valor nuevo sin esperar el TTL.
-- **Verificación:** `parametroActualizadoInvalidaLaCacheYSeVeEnLaConsultaPosterior` (PG).
+- **Verificación:** `invalidaDespuesDelCommit`, `noInvalidaSiLaTransaccionHaceRollback` (U),
+  `parametroActualizadoInvalidaLaCacheYSeVeEnLaConsultaPosterior` (PG).
 
 ### C20 — Auditoría con actor y traceId [ADR D12]
 

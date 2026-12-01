@@ -84,47 +84,47 @@ public final class AdministracionService
         if (solicitado.isEmpty()) {
             throw new ValidacionException("rol", "El rol es obligatorio");
         }
-        UsuarioAdministrado usuario = repositorio.buscarUsuario(usuarioId)
-                .orElseThrow(() -> new UsuarioNoEncontradoException(usuarioId));
-        Rol destino = repositorio.buscarRol(solicitado)
-                .orElseThrow(() -> new ValidacionException("rol", "El rol '" + solicitado + "' no existe"));
-
-        // Repetir el mismo rol no cambia nada: se responde sin auditar una escritura inexistente.
-        if (usuario.tieneRol(destino.nombre())) {
-            return new UsuarioConRol(usuarioId, destino.nombre());
-        }
-        if (actorId != null && actorId.equals(usuarioId)) {
-            throw new CambioRolPropioException();
-        }
-        if (!usuario.activo()) {
-            throw new ValidacionException("usuarioId", "Solo se puede cambiar el rol de un usuario ACTIVO");
-        }
-        if (ROL_COMISIONISTA.equals(destino.nombre())) {
-            CertificacionComisionista certificacion = repositorio.buscarComisionista(usuarioId)
-                    .orElseThrow(() -> new ValidacionException("rol",
-                            "Antes de asignar COMISIONISTA debe aprobarse su certificación"));
-            if (!certificacion.habilitadoEn(LocalDate.now(reloj))) {
-                throw new ValidacionException("rol", "La certificación del comisionista no está vigente");
-            }
-        }
-        if (usuario.tieneRol(ROL_ADMIN)
-                && !ROL_ADMIN.equals(destino.nombre())
-                && repositorio.contarOtrosAdministradoresActivos(usuarioId) == 0) {
-            throw new UltimoAdministradorException();
-        }
-
-        // Al retirar COMISIONISTA se desactiva la certificación para revocar el acceso de inmediato.
-        CertificacionComisionista aDesactivar = usuario.tieneRol(ROL_COMISIONISTA)
-                && !ROL_COMISIONISTA.equals(destino.nombre())
-                ? repositorio.buscarComisionista(usuarioId)
-                        .filter(CertificacionComisionista::activo)
-                        .map(actual -> new CertificacionComisionista(actual.usuarioId(),
-                                actual.numeroLicencia(), actual.entidadCertificadora(),
-                                actual.certificadoDesde(), actual.certificadoHasta(), false))
-                        .orElse(null)
-                : null;
-
         return transaccion.enTransaccion(() -> {
+            UsuarioAdministrado usuario = repositorio.buscarUsuario(usuarioId)
+                    .orElseThrow(() -> new UsuarioNoEncontradoException(usuarioId));
+            Rol destino = repositorio.buscarRol(solicitado)
+                    .orElseThrow(() -> new ValidacionException("rol", "El rol '" + solicitado + "' no existe"));
+
+            // Repetir el mismo rol no cambia nada: se responde sin auditar una escritura inexistente.
+            if (usuario.tieneRol(destino.nombre())) {
+                return new UsuarioConRol(usuarioId, destino.nombre());
+            }
+            if (actorId != null && actorId.equals(usuarioId)) {
+                throw new CambioRolPropioException();
+            }
+            if (!usuario.activo()) {
+                throw new ValidacionException("usuarioId", "Solo se puede cambiar el rol de un usuario ACTIVO");
+            }
+            if (ROL_COMISIONISTA.equals(destino.nombre())) {
+                CertificacionComisionista certificacion = repositorio.buscarComisionista(usuarioId)
+                        .orElseThrow(() -> new ValidacionException("rol",
+                                "Antes de asignar COMISIONISTA debe aprobarse su certificación"));
+                if (!certificacion.habilitadoEn(LocalDate.now(reloj))) {
+                    throw new ValidacionException("rol", "La certificación del comisionista no está vigente");
+                }
+            }
+            if (usuario.tieneRol(ROL_ADMIN)
+                    && !ROL_ADMIN.equals(destino.nombre())
+                    && repositorio.bloquearYContarOtrosAdministradoresActivos(usuarioId) == 0) {
+                throw new UltimoAdministradorException();
+            }
+
+            // Al retirar COMISIONISTA se desactiva la certificación para revocar el acceso de inmediato.
+            CertificacionComisionista aDesactivar = usuario.tieneRol(ROL_COMISIONISTA)
+                    && !ROL_COMISIONISTA.equals(destino.nombre())
+                    ? repositorio.buscarComisionista(usuarioId)
+                            .filter(CertificacionComisionista::activo)
+                            .map(actual -> new CertificacionComisionista(actual.usuarioId(),
+                                    actual.numeroLicencia(), actual.entidadCertificadora(),
+                                    actual.certificadoDesde(), actual.certificadoHasta(), false))
+                            .orElse(null)
+                    : null;
+
             repositorio.actualizarRol(usuarioId, destino.id());
             Map<String, String> detalle = new LinkedHashMap<>();
             detalle.put("rolAnterior", usuario.rol());

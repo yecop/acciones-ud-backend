@@ -103,7 +103,7 @@ public class AdministracionEnMemoriaAdapter implements AdministracionRepositoryP
     }
 
     @Override
-    public long contarOtrosAdministradoresActivos(UUID usuarioId) {
+    public long bloquearYContarOtrosAdministradoresActivos(UUID usuarioId) {
         return usuarios.values().stream()
                 .filter(usuario -> !usuario.id().equals(usuarioId))
                 .filter(UsuarioAdministrado::activo)

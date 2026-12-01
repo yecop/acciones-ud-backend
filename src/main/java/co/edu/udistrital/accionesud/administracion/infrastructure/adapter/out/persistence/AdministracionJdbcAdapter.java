@@ -91,15 +91,17 @@ public class AdministracionJdbcAdapter implements AdministracionRepositoryPort {
     }
 
     @Override
-    public long contarOtrosAdministradoresActivos(UUID usuarioId) {
-        Long total = jdbc.queryForObject("""
-                SELECT count(*)
+    public long bloquearYContarOtrosAdministradoresActivos(UUID usuarioId) {
+        List<UUID> administradores = jdbc.query("""
+                SELECT u.id
                 FROM usuario u
                 JOIN rol r ON r.id = u.rol_id
                 JOIN estado_usuario eu ON eu.id = u.estado_usuario_id
-                WHERE r.nombre = 'ADMIN' AND eu.nombre = 'ACTIVO' AND u.id <> ?
-                """, Long.class, usuarioId);
-        return total == null ? 0L : total;
+                WHERE r.nombre = 'ADMIN' AND eu.nombre = 'ACTIVO'
+                ORDER BY u.id
+                FOR UPDATE OF u
+                """, (rs, row) -> rs.getObject("id", UUID.class));
+        return administradores.stream().filter(id -> !id.equals(usuarioId)).count();
     }
 
     @Override

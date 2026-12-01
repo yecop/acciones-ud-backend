@@ -1,5 +1,8 @@
 package co.edu.udistrital.accionesud.administracion.infrastructure;
 
+import co.edu.udistrital.accionesud.administracion.application.dto.SolicitudRolUsuario;
+import co.edu.udistrital.accionesud.administracion.application.port.in.AdministrarRolesUseCase;
+import co.edu.udistrital.accionesud.administracion.domain.exception.UltimoAdministradorException;
 import co.edu.udistrital.accionesud.administracion.domain.port.out.AdministracionRepositoryPort;
 import co.edu.udistrital.accionesud.administracion.infrastructure.adapter.out.persistence.AdministracionJdbcAdapter;
 import co.edu.udistrital.accionesud.auth.infrastructure.config.AuthProperties;
@@ -23,11 +26,18 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -58,6 +68,7 @@ class AdministracionPostgresIntegrationTest extends PostgresSpringSupport {
 
     @Autowired MockMvc mockMvc;
     @Autowired AdministracionRepositoryPort repositorio;
+    @Autowired AdministrarRolesUseCase administrarRoles;
     @Autowired ParametrosPort parametros;
     @Autowired JwtEncoder jwtEncoder;
     @Autowired AuthProperties authProperties;
@@ -116,6 +127,60 @@ class AdministracionPostgresIntegrationTest extends PostgresSpringSupport {
         assertThat(auditoria.get("entidad")).isEqualTo("USUARIO");
         assertThat(auditoria.get("entidad_id")).isEqualTo(usuario.toString());
         assertThat(auditoria.get("detalle").toString()).contains("LEGAL");
+    }
+
+    @Test
+    void retirosConcurrentesDeLosDosUltimosAdministradoresConservanUno() throws Exception {
+        UUID primero = crearUsuario(3, 1);
+        UUID segundo = crearUsuario(3, 1);
+        UUID actor = UUID.randomUUID();
+        CountDownLatch listos = new CountDownLatch(2);
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try (Connection bloqueo = jdbc.getDataSource().getConnection()) {
+            bloqueo.setAutoCommit(false);
+            try (PreparedStatement statement = bloqueo.prepareStatement("""
+                    SELECT id FROM usuario WHERE id IN (?, ?) ORDER BY id FOR UPDATE
+                    """)) {
+                statement.setObject(1, primero);
+                statement.setObject(2, segundo);
+                statement.executeQuery().close();
+            }
+
+            Future<Boolean> retiroPrimero = executor.submit(() -> retirarRolAdmin(primero, actor, listos, inicio));
+            Future<Boolean> retiroSegundo = executor.submit(() -> retirarRolAdmin(segundo, actor, listos, inicio));
+            assertThat(listos.await(5, TimeUnit.SECONDS)).isTrue();
+            inicio.countDown();
+
+            // El bloqueo externo obliga a ambas operaciones a llegar a la sección crítica a la vez.
+            Thread.sleep(300);
+            assertThat(retiroPrimero.isDone()).isFalse();
+            assertThat(retiroSegundo.isDone()).isFalse();
+            bloqueo.commit();
+
+            assertThat(List.of(retiroPrimero.get(10, TimeUnit.SECONDS), retiroSegundo.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+            long administradoresRestantes = List.of(primero, segundo).stream()
+                    .map(id -> repositorio.buscarUsuario(id).orElseThrow())
+                    .filter(usuario -> "ADMIN".equals(usuario.rol()))
+                    .count();
+            assertThat(administradoresRestantes).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private boolean retirarRolAdmin(UUID usuarioId, UUID actorId,
+                                    CountDownLatch listos, CountDownLatch inicio) throws Exception {
+        listos.countDown();
+        assertThat(inicio.await(5, TimeUnit.SECONDS)).isTrue();
+        try {
+            administrarRoles.cambiarRol(usuarioId, new SolicitudRolUsuario("LEGAL"), actorId);
+            return true;
+        } catch (UltimoAdministradorException esperado) {
+            return false;
+        }
     }
 
     @Test
