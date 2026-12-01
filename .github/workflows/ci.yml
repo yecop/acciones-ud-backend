@@ -71,6 +71,7 @@ jobs:
               "CanalCorreoMailpitIntegrationTest",
               "ComisionLiquidacionPostgresIntegrationTest",
               "ReportesPostgresIntegrationTest",
+              "DashboardPostgresIntegrationTest",
               "EjecucionInternacionalPostgresIntegrationTest",
               "OrdenesJdbcAdapterIntegrationTest",
           }
