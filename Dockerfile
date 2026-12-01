@@ -15,6 +15,12 @@ RUN mvn -B -ntp clean package -DskipTests
 # ---- runtime ----
 FROM eclipse-temurin:17-jre
 WORKDIR /app
-COPY --from=build /app/target/*.jar app.jar
+# Perfil prod por defecto: sin SPRING_PROFILES_ACTIVE la app no debe caer en dev (usuario demo y
+# secreto JWT de desarrollo). Se puede sobrescribir al desplegar con -e SPRING_PROFILES_ACTIVE=...
+ENV SPRING_PROFILES_ACTIVE=prod
+# Sin privilegios de root dentro del contenedor.
+RUN useradd --system --uid 10001 --no-create-home app
+COPY --from=build --chown=app:app /app/target/*.jar app.jar
+USER app
 EXPOSE 8080
 ENTRYPOINT ["java","-jar","/app/app.jar"]
