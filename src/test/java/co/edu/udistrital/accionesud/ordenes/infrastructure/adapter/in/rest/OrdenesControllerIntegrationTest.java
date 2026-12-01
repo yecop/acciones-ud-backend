@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -152,5 +153,38 @@ class OrdenesControllerIntegrationTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("VALIDACION_FALLIDA"));
+    }
+
+    @Test
+    void inversionistaNoPuedeConsultarOrdenesDeOtroInversionista() throws Exception {
+        mvc.perform(get("/api/v1/ordenes").with(user(inversionista.toString()).roles("INVERSIONISTA"))
+                        .param("inversionistaId", UUID.randomUUID().toString()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
+    }
+
+    @Test
+    void comisionistaSoloConsultaClienteConRelacionVigente() throws Exception {
+        UUID comisionista = UUID.randomUUID();
+        comisionistas.asociar(inversionista, comisionista);
+        mvc.perform(get("/api/v1/ordenes").with(user(comisionista.toString()).roles("COMISIONISTA"))
+                        .param("inversionistaId", inversionista.toString()).param("pagina", "0").param("tamano", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contenido").isArray())
+                .andExpect(jsonPath("$.pagina").value(0));
+
+        UUID sinRelacion = UUID.randomUUID();
+        mvc.perform(get("/api/v1/ordenes").with(user(sinRelacion.toString()).roles("COMISIONISTA"))
+                        .param("inversionistaId", inversionista.toString()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
+    }
+
+    @Test
+    void rutaCancelarEsperadaPorElFrontEstaDisponible() throws Exception {
+        mvc.perform(post("/api/v1/ordenes/{ordenId}/cancelar", UUID.randomUUID())
+                        .with(user(inversionista.toString()).roles("INVERSIONISTA")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codigo").value("NO_ENCONTRADO"));
     }
 }

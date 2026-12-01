@@ -29,6 +29,7 @@ logging:
     co.edu.udistrital.accionesud: INFO
 
 accionesud:
+  environment: ${ACCIONESUD_ENVIRONMENT:staging}
   cors:
     allowed-origins: ${ACCIONESUD_CORS_ALLOWED_ORIGINS:}
   auth:

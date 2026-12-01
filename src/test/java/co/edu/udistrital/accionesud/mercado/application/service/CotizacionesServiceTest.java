@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -196,6 +197,29 @@ class CotizacionesServiceTest {
         }
         assertThat(internacional.llamadas() - llamadasPrecarga).isEqualTo(5);
         assertThat(rotados).as("cada ticker de LSE una vez, sin repetir").isEqualTo(TICKERS_LSE);
+    }
+
+    @Test
+    void conDatosDeCierreEodRotaTodosLosTickersDeLondresSinRepetirElMismo() {
+        // Proveedor EOD: todas las cotizaciones traen la fecha del cierre anterior, así que
+        // ordenar por la fecha del dato dejaría siempre primero al mismo ticker.
+        internacional.simularDatosDeCierre(Instant.parse("2026-01-02T00:00:00Z"));
+        reloj.fijar(TODO_CERRADO);
+        for (int ciclo = 0; ciclo < 15; ciclo++) {
+            cicloInternacional();
+            reloj.avanzar(Duration.ofMinutes(1));
+        }
+
+        reloj.fijar(NY_Y_LONDRES_ABIERTOS);
+        List<String> pedidos = new ArrayList<>();
+        for (int ciclo = 0; ciclo < 10; ciclo++) {
+            cicloInternacional();
+            pedidos.addAll(internacional.ultimosTickers());
+            reloj.avanzar(Duration.ofMinutes(1));
+        }
+        assertThat(pedidos).hasSize(10);
+        assertThat(Set.copyOf(pedidos.subList(0, 5))).as("primera vuelta: los 5 de LSE").isEqualTo(TICKERS_LSE);
+        assertThat(Set.copyOf(pedidos.subList(5, 10))).as("segunda vuelta: otra vez los 5").isEqualTo(TICKERS_LSE);
     }
 
     @Test

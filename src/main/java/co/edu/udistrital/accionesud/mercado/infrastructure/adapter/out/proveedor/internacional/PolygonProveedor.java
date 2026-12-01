@@ -52,13 +52,15 @@ public class PolygonProveedor implements ProveedorInternacional {
         }
         String url = config.getBaseUrl() + "/v1/marketstatus/now?apiKey=" + config.getApiKey();
 
-        return httpClient.getJson(url, Map.of())
+        return httpClient.getJson(url, Map.of(), "polygon")
                 .flatMap(this::estadoGlobal);
     }
 
     private Optional<EstadoReportado> estadoGlobal(JsonNode json) {
         JsonNode market = json.get("market");
         if (market == null) {
+            co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                    .providerFailure("polygon", "market_status.get", "invalid_response");
             return Optional.empty();
         }
         // "open", "closed" o "extended-hours".
@@ -79,11 +81,13 @@ public class PolygonProveedor implements ProveedorInternacional {
         String url = config.getBaseUrl() + "/v2/aggs/ticker/"
                 + URLEncoder.encode(simbolo, StandardCharsets.UTF_8) + "/prev?adjusted=true&apiKey="
                 + config.getApiKey();
-        return httpClient.getJsonSinCache(url, Map.of())
+        return httpClient.getJsonSinCache(url, Map.of(), "polygon")
                 .map(json -> json.path("results").path(0))
                 .flatMap(barra -> {
                     BigDecimal precio = decimal(barra.path("c"));
                     if (precio == null) {
+                        co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents
+                                .providerFailure("polygon", "market_data.quote", "invalid_response");
                         return Optional.empty();
                     }
                     return Optional.of(Cotizacion.de(ticker, precio, null, null,

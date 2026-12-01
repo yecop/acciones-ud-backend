@@ -8,6 +8,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.function.Supplier;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ProcessTrace;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 
 /**
  * Adaptador de entrada programado: el ÚNICO disparador de llamadas a proveedores (SCRUM-24).
@@ -46,11 +48,16 @@ public class ActualizadorCotizacionesScheduler {
     }
 
     private void ejecutar(String grupo, Supplier<?> ciclo) {
-        try {
-            log.debug("Ciclo de cotizaciones {}: {}", grupo, ciclo.get());
-        } catch (RuntimeException e) {
-            // Nunca dejar que una excepción detenga el planificador.
-            log.error("Error inesperado en el ciclo de cotizaciones {}", grupo, e);
+        String operacion = grupo.equals("internacional") ? "actualizar_cotizaciones_internacionales" : "actualizar_cotizaciones_us";
+        try (ProcessTrace ignored = ProcessTrace.begin()) {
+            try {
+                ciclo.get();
+                ObservabilityEvents.processCompleted(operacion);
+            } catch (RuntimeException e) {
+                // Nunca dejar que una excepción detenga el planificador.
+                ObservabilityEvents.processFailure(operacion, ObservabilityEvents.outcome(e));
+                log.error("Falló el ciclo de cotizaciones {}", grupo);
+            }
         }
     }
 }

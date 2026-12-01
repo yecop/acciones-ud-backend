@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import co.edu.udistrital.accionesud.shared.infrastructure.observability.ObservabilityEvents;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -61,6 +62,7 @@ public class StripeSuscripcionesWebhookController {
                     "La suscripción con pasarela de pagos no está habilitada");
         }
         if (!verificador.get().esValida(cuerpo, firma)) {
+            ObservabilityEvents.providerFailure("stripe_subscriptions", "webhook.verify", "invalid_signature");
             log.warn("Aviso de suscripción rechazado: firma ausente, inválida o vencida");
             return error(request, HttpStatus.BAD_REQUEST, "FIRMA_INVALIDA",
                     "La firma Stripe-Signature falta, no es válida o está vencida");
@@ -71,11 +73,12 @@ public class StripeSuscripcionesWebhookController {
             evento = json.readTree(cuerpo);
             aviso = StripeEventoSuscripcionTraductor.traducir(evento);
         } catch (IOException | IllegalArgumentException e) {
-            log.warn("Aviso de suscripción con firma válida pero ilegible: {}", e.getMessage());
+            ObservabilityEvents.providerFailure("stripe_subscriptions", "webhook.parse", "invalid_response");
+            log.warn("Aviso de suscripción firmado pero ilegible");
             return error(request, HttpStatus.BAD_REQUEST, "SOLICITUD_INVALIDA", "El aviso de Stripe no se pudo leer");
         }
         ResultadoEvento resultado = avisos.procesar(aviso);
-        log.info("Aviso de Stripe {} ({}) → {}", aviso.eventoId(), evento.path("type").asText(), resultado);
+        log.info("Aviso de suscripción Stripe procesado: {}", resultado);
         return ResponseEntity.ok(Map.of("recibido", true, "resultado", resultado.name()));
     }
 

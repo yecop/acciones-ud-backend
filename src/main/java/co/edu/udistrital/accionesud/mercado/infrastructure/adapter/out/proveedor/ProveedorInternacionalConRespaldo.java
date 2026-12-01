@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.mercado.domain.model.CodigoMercado;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.ProveedorDatosMercadoPort;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.AlphaVantageProveedor;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.FinnhubProveedor;
+import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.MarketstackProveedor;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.PolygonProveedor;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.ProveedorInternacional;
 import org.slf4j.Logger;
@@ -29,14 +30,15 @@ public class ProveedorInternacionalConRespaldo implements ProveedorDatosMercadoP
 
     private final List<ProveedorInternacional> cadena;
 
-    public ProveedorInternacionalConRespaldo(AlphaVantageProveedor alphaVantage,
+    public ProveedorInternacionalConRespaldo(MarketstackProveedor marketstack,
+                                             AlphaVantageProveedor alphaVantage,
                                              FinnhubProveedor finnhub,
                                              PolygonProveedor polygon) {
-        // Orden de prioridad: Alpha Vantage (primario) → Finnhub → Polygon (respaldos).
-        this.cadena = List.of(alphaVantage, finnhub, polygon);
+        // Orden de prioridad: Marketstack (LSE) → Alpha Vantage → Finnhub → Polygon.
+        this.cadena = List.of(marketstack, alphaVantage, finnhub, polygon);
         boolean algunoDisponible = cadena.stream().anyMatch(ProveedorInternacional::estaDisponible);
         if (!algunoDisponible) {
-            log.warn("Ningún proveedor internacional configurado (Alpha Vantage/Finnhub/Polygon); "
+            log.warn("Ningún proveedor internacional configurado (Marketstack/Alpha Vantage/Finnhub/Polygon); "
                     + "el estado de LSE/TSE/ASX se calculará solo por horario.");
         }
     }
@@ -54,7 +56,7 @@ public class ProveedorInternacionalConRespaldo implements ProveedorDatosMercadoP
     @Override
     public Optional<EstadoReportado> consultarEstadoReportado(CodigoMercado codigo) {
         for (ProveedorInternacional proveedor : cadena) {
-            if (!proveedor.estaDisponible()) {
+            if (!proveedor.estaDisponible() || !proveedor.soporta(codigo)) {
                 continue;
             }
             Optional<EstadoReportado> estado = proveedor.consultar(codigo);

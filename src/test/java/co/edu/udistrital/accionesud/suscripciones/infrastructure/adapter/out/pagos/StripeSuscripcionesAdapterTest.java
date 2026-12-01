@@ -32,6 +32,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 /** API de Stripe simulada con WireMock: sin credenciales reales. */
 class StripeSuscripcionesAdapterTest {
@@ -168,6 +173,37 @@ class StripeSuscripcionesAdapterTest {
 
         assertThatThrownBy(() -> pasarela.cancelarSuscripcion("sub_1"))
                 .isInstanceOf(PasarelaSuscripcionesNoDisponibleException.class);
+    }
+
+    @Test
+    void falloHttpDeStripeSuscripcionesEmiteEventoSinMensajeNiCausaExterna() {
+        String canary = "stripe-subscription-provider-canary";
+        stripe.stubFor(post(urlEqualTo(SESIONES)).willReturn(aResponse().withStatus(500)
+                .withHeader("Content-Type", "application/json")
+                .withBody("{\"error\":{\"type\":\"api_error\",\"message\":\"" + canary + "\"}}")));
+        Logger eventLogger = (Logger) LoggerFactory.getLogger("observability.events");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        eventLogger.addAppender(appender);
+        String traceId = UUID.randomUUID().toString();
+        MDC.put("traceId", traceId);
+        try {
+            assertThatThrownBy(this::crear).isInstanceOf(PasarelaSuscripcionesNoDisponibleException.class)
+                    .hasNoCause().hasMessageNotContaining(canary).hasMessageNotContaining("sk_test_prueba");
+            ILoggingEvent event = appender.list.stream()
+                    .filter(log -> "provider.request.failed".equals(log.getMDCPropertyMap().get("event")))
+                    .findFirst().orElseThrow();
+            assertThat(event.getMDCPropertyMap()).containsEntry("provider", "stripe_subscriptions")
+                    .containsEntry("operation", "checkout.create").containsEntry("outcome", "http_500")
+                    .containsEntry("traceId", traceId);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).doesNotContain(canary, "sk_test_prueba");
+            assertThat(event.getMDCPropertyMap().toString()).doesNotContain(canary, "sk_test_prueba");
+        } finally {
+            MDC.clear();
+            eventLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

@@ -28,6 +28,7 @@ logging:
     co.edu.udistrital.accionesud: INFO
 
 accionesud:
+  environment: ${ACCIONESUD_ENVIRONMENT:prod}
   auth:
     jwt:
       secreto: ${AUTH_JWT_SECRET:}

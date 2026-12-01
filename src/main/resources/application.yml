@@ -55,6 +55,7 @@ springdoc:
     operations-sorter: alpha
 
 accionesud:
+  environment: ${ACCIONESUD_ENVIRONMENT:dev}
   saldo-inicial-simulado: ${ACCIONESUD_SALDO_INICIAL_SIMULADO:100000.00}
   # SCRUM-46: recarga de saldo con pasarela. Se activa con PAGOS_PASARELA=stripe y las claves de
   # Stripe (modo prueba en desarrollo). Sin eso, POST /cuenta/recargas responde 503.
@@ -196,14 +197,25 @@ accionesud:
       polygon:
         api-key: ${POLYGON_API_KEY:}
         limite-llamadas-por-minuto: ${POLYGON_LIMITE_LLAMADAS_MINUTO:5}
+      # Marketstack: único proveedor con cotizaciones de LSE (Londres) en plan gratuito (datos EOD).
+      # Cuota del plan gratuito: 100 solicitudes al MES. El limitador aplica tope por minuto
+      # (suaviza ráfagas) y por mes (guarda real de la cuota); al 60% de diseño = 60 llamadas/mes.
+      marketstack:
+        api-key: ${MARKETSTACK_API_KEY:}
+        base-url: ${MARKETSTACK_BASE_URL:https://api.marketstack.com/v1}
+        limite-llamadas-por-minuto: ${MARKETSTACK_LIMITE_LLAMADAS_MINUTO:1}
+        limite-llamadas-por-mes: ${MARKETSTACK_LIMITE_LLAMADAS_MES:100}
+        # El conteo mensual se guarda en Redis (accionesud:cuota:*) y sobrevive a reinicios.
+        # El dato es un cierre diario: no se vuelve a pedir el mismo ticker antes de estas horas.
+        intervalo-reconsulta-horas: ${MARKETSTACK_INTERVALO_RECONSULTA_HORAS:24}
     # Servicio de Datos de Mercado (SCRUM-24): un único actualizador consulta a Alpaca
     # (una llamada agrupada cada intervalo-ms) y los endpoints leen siempre de la caché.
     cotizaciones:
       intervalo-ms: ${COTIZACIONES_INTERVALO_MS:5000}
       umbral-antiguedad-segundos: ${COTIZACIONES_UMBRAL_ANTIGUEDAD_SEGUNDOS:15}
       actualizador-habilitado: ${COTIZACIONES_ACTUALIZADOR_HABILITADO:true}
-      # LSE, TSE y ASX: Alpha Vantage -> Finnhub -> Polygon, un ticker por ciclo
-      # (el que lleva mas tiempo sin actualizarse) por los limites de los planes gratuitos.
+      # LSE, TSE y ASX: Marketstack (solo LSE) -> Alpha Vantage -> Finnhub -> Polygon, un ticker por ciclo
+      # (el que lleva mas tiempo sin pedirse) por los limites de los planes gratuitos.
       internacional:
         intervalo-ms: ${COTIZACIONES_INTERNACIONAL_INTERVALO_MS:60000}
         umbral-antiguedad-segundos: ${COTIZACIONES_INTERNACIONAL_UMBRAL_SEGUNDOS:1800}
