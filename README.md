@@ -100,11 +100,13 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son once. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son trece. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
 `NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
-`ComisionistasPostgresIntegrationTest` y `OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
+`ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest`,
+`SeguimientoPostgresIntegrationTest` y
+`OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
 limpian las tablas `auth_*` con `src/test/resources/db/limpiar-datos.sql`.
@@ -150,6 +152,19 @@ para validar `clean verify` en CI.
 | GET | `/api/v1/cuenta/movimientos` | historial de movimientos de fondos |
 | POST | `/api/v1/cuenta/recargas` | recarga con Stripe Checkout (rol INVERSIONISTA, `Idempotency-Key`) |
 | POST | `/api/v1/pagos/stripe/webhook` | avisos firmados de Stripe (público, verifica `Stripe-Signature`) |
+| GET | `/api/v1/suscripciones/planes` | planes premium (rol INVERSIONISTA) |
+| GET | `/api/v1/suscripciones/actual` | suscripción más reciente; `{"estado":"BASICA"}` si nunca tuvo |
+| POST | `/api/v1/suscripciones/checkout` | crea la suscripción PENDIENTE y la sesión de Stripe Checkout |
+| DELETE | `/api/v1/suscripciones/actual` | cancela la suscripción vigente, también en Stripe |
+| POST | `/api/v1/suscripciones/stripe/webhook` | avisos firmados de Stripe sobre suscripciones (público) |
+| GET | `/api/v1/watchlist` | watchlist del inversionista premium (activos y eliminados) |
+| POST | `/api/v1/watchlist` | agrega una acción `{ticker}` |
+| DELETE | `/api/v1/watchlist/{ticker}` | elimina sin borrar |
+| PATCH | `/api/v1/watchlist/{ticker}` | reactiva o elimina `{activa}` |
+| GET | `/api/v1/alertas` | alertas de precio del inversionista premium |
+| POST | `/api/v1/alertas` | crea `{ticker, condicion, precioObjetivo}` |
+| DELETE | `/api/v1/alertas/{id}` | desactiva sin borrar |
+| PATCH | `/api/v1/alertas/{id}` | reactiva o desactiva `{activa}` |
 | GET | `/api/v1/comisionistas` | comisionistas activos y con certificación vigente (rol INVERSIONISTA) |
 | GET | `/api/v1/perfil/comisionista` | comisionista vigente del inversionista; 204 si no tiene |
 | PUT | `/api/v1/perfil/comisionista` | asigna o cambia el comisionista |
@@ -339,6 +354,84 @@ stripe listen --forward-to localhost:8080/api/v1/pagos/stripe/webhook
 
 El comando imprime el `whsec_…` que va en `STRIPE_WEBHOOK_SECRET` (si el backend corre en otro
 puerto, cambiarlo en la URL).
+
+### Suscripción premium (SCRUM-54)
+
+El módulo `suscripciones` cobra el plan premium con Stripe Checkout en modo `subscription`, sobre
+`plan_suscripcion`, `suscripcion`, `pago_suscripcion` y `evento_pago_procesado` (V14) y la columna
+`suscripcion.sesion_pago_id` (V19). Usa el mismo interruptor y las mismas claves de las recargas
+(`PAGOS_PASARELA=stripe`, `STRIPE_SECRET_KEY`); sin ellos, pagar responde `503 PASARELA_NO_CONFIGURADA`.
+
+- **Pagar:** `POST /api/v1/suscripciones/checkout {"planId": "MENSUAL" | "ANUAL"}` crea la
+  suscripción `PENDIENTE` y la sesión de Checkout (precio con `price_data` y `recurring`, así que no
+  hay que crear productos en Stripe; `Idempotency-Key = suscripcion-<id>`). Responde 201
+  `{suscripcion, urlPago, expiraEn}` y el front redirige a `urlPago`. Repetir con el mismo plan
+  retoma la sesión abierta; otro plan cancela la pendiente anterior. Con una `ACTIVA` responde
+  `409 SUSCRIPCION_ACTIVA`; si la sesión ya se pagó y falta el aviso, `409 PAGO_EN_PROCESO`; si
+  Stripe falla, `502 PASARELA_NO_DISPONIBLE`. La fila `PENDIENTE` se guarda (y se audita) solo
+  después de que Stripe crea la sesión, así que un fallo al crearla no deja una pendiente huérfana.
+  Al retomar una pendiente, solo una sesión vencida o inexistente en Stripe (`404 resource_missing`)
+  se descarta para empezar otra; un error transitorio al consultarla responde `502` sin cancelar
+  nada, porque la sesión podría estar pagada.
+- **Webhook:** `POST /api/v1/suscripciones/stripe/webhook` verifica `Stripe-Signature` con
+  `STRIPE_WEBHOOK_SECRET_SUSCRIPCIONES` (vacío = `STRIPE_WEBHOOK_SECRET`, que es lo que pasa con
+  `stripe listen`). En el panel de Stripe se registra como otro endpoint con los eventos
+  `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`,
+  `invoice.payment_failed`, `customer.subscription.updated` y `customer.subscription.deleted`. En
+  local: `stripe listen --forward-to localhost:8080/api/v1/suscripciones/stripe/webhook`.
+
+  | Aviso | Efecto |
+  |---|---|
+  | `checkout.session.completed` pagado | `PENDIENTE → ACTIVA` y registra el pago |
+  | `invoice.paid` | registra el pago (primer cobro o renovación) y el fin del periodo |
+  | `invoice.payment_failed` | registra el pago `RECHAZADO` |
+  | `customer.subscription.updated` | `past_due`/`unpaid` → `VENCIDA`; `active` → `ACTIVA` |
+  | `customer.subscription.deleted` | `CANCELADA` |
+  | `checkout.session.expired` | la `PENDIENTE` de esa sesión pasa a `CANCELADA` |
+
+  Las sesiones de recarga (modo `payment`) se ignoran.
+- **Idempotencia:** cada aviso se registra en `evento_pago_procesado` (proveedor
+  `STRIPE_SUSCRIPCIONES`, aparte de las recargas) en la misma transacción que sus efectos, y cada
+  pago tiene `referencia_proveedor` única (la factura). Un aviso repetido responde 200 `REPETIDO`
+  sin tocar nada, y la factura del checkout y su `invoice.paid` son un solo pago. `CANCELADA` es
+  terminal: un aviso atrasado no la reactiva.
+- **Cancelar:** `DELETE /api/v1/suscripciones/actual` cancela primero en Stripe
+  (`DELETE /v1/subscriptions/{id}`); si Stripe falla no cambia nada. Una pendiente se cancela y su
+  sesión se cierra.
+- **Acceso premium:** con `PREMIUM_ADAPTADOR=jdbc`, `AccesoPremiumPort` responde PREMIUM a quien
+  tiene una suscripción `ACTIVA`; las funciones premium (watchlist, alertas) solo usan ese puerto.
+  En el perfil `test` sigue el adaptador simulado.
+- **Auditoría y avisos:** cada cambio de estado queda en `auditoria_evento` (entidad
+  `SUSCRIPCION`, `SUSCRIPCION_ACTIVA`, `_VENCIDA`, `_CANCELADA`, `_PAGO_APROBADO`, ...) y publica
+  `SuscripcionActualizada`, que notifica al usuario.
+- **Pruebas:** la API de Stripe se simula con WireMock y los avisos se firman en la prueba; no se
+  usan credenciales reales.
+
+### Watchlist y alertas de precio (SCRUM-55)
+
+El módulo `seguimiento` usa `lista_observacion_item` y `alerta_precio` (V14), más la columna
+`lista_observacion_item.activa` y el índice único `uq_alerta_precio_regla` (V20). Todo exige
+premium por `AccesoPremiumPort`: sin suscripción activa responde `403 FUNCION_PREMIUM`.
+
+- **Propiedad:** el usuario sale del token y solo ve y cambia lo suyo. Una alerta ajena o
+  inexistente responde `404 ALERTA_NO_ENCONTRADA`; un ticker que no está en su watchlist,
+  `404 ELEMENTO_NO_ENCONTRADO`.
+- **Watchlist:** `POST {ticker}` (201, solo acciones del catálogo), `DELETE /{ticker}` elimina sin
+  borrar y `PATCH /{ticker} {activa: true}` reactiva. Repetir una acción activa responde
+  `409 ELEMENTO_ACTIVO`; una eliminada, `409 ELEMENTO_ELIMINADO` (hay que reactivarla). El `id`
+  de cada elemento es su ticker.
+- **Alertas:** `POST {ticker, condicion: POR_ENCIMA | POR_DEBAJO, precioObjetivo}` (hasta 4
+  decimales). La misma regla no se repite: `409 ALERTA_ACTIVA` o `409 ALERTA_INACTIVA` (hay que
+  reactivarla). `VARIACION_DIARIA` existe en el esquema pero no se ofrece todavía: la cotización en
+  caché no trae el cierre anterior. Crear, desactivar y reactivar se audita.
+- **Evaluación:** cada `ALERTAS_INTERVALO_MS` (15 s) se revisan las alertas activas con la
+  cotización en caché (nunca se llama al proveedor). No se dispara con un dato desactualizado ni
+  para un usuario que dejó de ser premium. Una alerta cumplida se desactiva en el mismo `UPDATE`
+  que guarda `ultima_activacion_en`, y solo quien logra ese cambio avisa: no hay avisos duplicados
+  aunque el precio siga sobre el umbral o corran varias instancias. Para volver a recibirla, se
+  reactiva. Cada disparo queda en `auditoria_evento` (`ALERTA_PRECIO_DISPARADA`, con precio y
+  `traceId`) y publica `AlertaPrecioDisparada`, que crea la notificación `ALERTA_PRECIO`.
+  `ALERTAS_EVALUADOR_HABILITADO=false` lo apaga.
 
 ### Comisionistas (SCRUM-52)
 

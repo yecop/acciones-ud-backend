@@ -31,7 +31,10 @@ public abstract class PostgresIntegrationSupport {
             PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
                     .withDatabaseName("acciones_ud_test")
                     .withUsername("acciones_test")
-                    .withPassword("acciones_test");
+                    .withPassword("acciones_test")
+                    // Cada contexto de Spring cacheado abre su propio pool (10 conexiones por defecto);
+                    // con tantas clases de integración, las 100 que trae Postgres no alcanzan.
+                    .withCommand("postgres", "-c", "max_connections=300");
             postgres.start();
             Runtime.getRuntime().addShutdownHook(new Thread(postgres::stop));
             return postgres;
