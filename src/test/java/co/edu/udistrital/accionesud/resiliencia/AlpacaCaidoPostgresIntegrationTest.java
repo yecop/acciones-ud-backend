@@ -122,4 +122,43 @@ class AlpacaCaidoPostgresIntegrationTest extends PostgresSpringSupport {
                 Integer.class, orden.id())).isGreaterThanOrEqualTo(historialAntes);
         mockMvc.perform(get("/api/v1/cuenta/saldo").with(comoLaura())).andExpect(status().isOk());
     }
+
+    @Test
+    void laReconciliacionNoTocaOrdenesLocalesQueNuncaSeEnviaronAunqueTenganClientOrderId() throws Exception {
+        String respuesta = mockMvc.perform(post("/api/v1/ordenes").with(comoLaura())
+                        .header("Idempotency-Key", "orden-migrada").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ticker\":\"AAPL\",\"lado\":\"COMPRA\",\"tipo\":\"MARKET\",\"cantidad\":1}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID migrada = UUID.fromString(com.jayway.jsonpath.JsonPath.read(respuesta, "$.id"));
+        // Igual que hizo V16 con las órdenes que ya existían: client_order_id = id, sin ningún intento de envío.
+        jdbc.update("UPDATE orden SET client_order_id = ? WHERE id = ?", migrada.toString(), migrada);
+        int historialAntes = jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id = ?",
+                Integer.class, migrada);
+
+        reconciliar.reconciliar();
+
+        assertThat(jdbc.queryForObject("SELECT estado_orden_id FROM orden WHERE id = ?", Integer.class, migrada))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT estado_externo FROM orden WHERE id = ?", String.class, migrada))
+                .isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id = ?",
+                Integer.class, migrada)).isEqualTo(historialAntes);
+    }
+
+    @Test
+    void unEnvioInciertoSiSigueEnLaReconciliacion() {
+        int accion = jdbc.queryForObject("SELECT id FROM accion WHERE ticker = 'AAPL'", Integer.class);
+        OrdenLocal orden = new OrdenLocal(UUID.randomUUID(), cuenta, accion, laura, "AAPL", OrdenBroker.Lado.COMPRA,
+                1, OrdenBroker.Tipo.MARKET, null, null, "trace-incierto");
+        assertThatThrownBy(() -> enviar.enviar(orden)).isInstanceOf(BrokerOrdenesNoDisponibleException.class);
+        // Se simula un resultado incierto: hubo intento y Alpaca pudo haberla recibido.
+        jdbc.update("UPDATE orden SET estado_orden_id = 8, estado_externo = 'unknown' WHERE id = ?", orden.id());
+        int historialAntes = jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id = ?",
+                Integer.class, orden.id());
+
+        reconciliar.reconciliar();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id = ?",
+                Integer.class, orden.id())).isGreaterThan(historialAntes);
+    }
 }

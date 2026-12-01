@@ -52,7 +52,8 @@ cerrado:
 - Un envío fallido deja la orden en revisión o fallida, nunca como enviada, y repetirlo no la
   duplica.
 - La reconciliación corre sin errores aunque haya órdenes creadas por la API mezcladas con las de
-  Alpaca.
+  Alpaca, no toca las órdenes locales que nunca se enviaron (aunque tengan el `client_order_id` que
+  puso V16) y sí sigue revisando los envíos inciertos.
 
 Lo demás de resiliencia ya estaba cubierto por pruebas de cada módulo: timeouts, 5xx, 429 y
 reconciliación sin duplicar en `AlpacaOrdenesWireMockTest`; reintentos de notificaciones en
@@ -112,7 +113,10 @@ Detalle de la última corrida:
    (`EntregasPendientes`); las notificaciones siguen saliendo antes de responder.
 3. **Reconciliación trabada.** `pendientesDeSincronizacion` incluía órdenes sin `client_order_id`
    (las de `POST /ordenes`) y al escribir su historial el insert fallaba, lo que cortaba toda la
-   pasada. Ahora solo toma órdenes que pasaron por Alpaca y cada orden se reconcilia aislada.
+   pasada. Además V16 le puso `client_order_id` a todas las órdenes que ya existían, así que ese campo
+   no sirve para saber cuáles se mandaron a Alpaca. Ahora solo se reconcilian las que tienen evidencia
+   de envío (algún intento registrado, id del broker o estado externo), cada una aislada; una orden
+   local pendiente, migrada o nueva, conserva su estado y su historial.
 4. **Consumidor que falla.** Con el multicaster por defecto, la excepción de un listener corta la
    entrega a los siguientes. `MulticasterEventosDominio` aísla a cada consumidor de los eventos de
    dominio y registra el error; los eventos del framework se comportan igual que antes.
