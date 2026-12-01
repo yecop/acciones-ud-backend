@@ -217,9 +217,10 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
         var alpacaRepo = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC()) {
             @Override
             public List<OrdenLocal> pendientesDeSincronizacion() {
-                return super.pendientesDeSincronizacion().stream()
-                        .filter(orden -> creada.id().toString().equals(orden.clientOrderId()))
-                        .toList();
+                // La consulta real ya no devuelve órdenes sin evidencia de envío (SCRUM-58), así que la
+                // carrera no puede darse por esa vía. Se entrega la orden directamente para seguir probando
+                // la defensa: una respuesta del broker no puede revertir una cancelación ya confirmada.
+                return buscarPorClientOrderId(creada.id().toString()).stream().toList();
             }
         };
         var consultaIniciada = new CountDownLatch(1);
