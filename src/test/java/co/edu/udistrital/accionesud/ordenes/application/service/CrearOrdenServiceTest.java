@@ -124,6 +124,28 @@ class CrearOrdenServiceTest {
                 org.mockito.ArgumentMatchers.eq(apertura));
     }
 
+    @Test
+    void restriccionSinFechaDeFinPermiteColaSoloConConfirmacion() {
+        var precioCerradoSinApertura = new PrecioSimulacion("AAPL", "NASDAQ", new BigDecimal("100.00"),
+                Instant.parse("2026-11-30T20:00:00Z"), false, null, null, false, null,
+                "America/New_York");
+        var comision = new ComisionCalculada(new BigDecimal("100.00"), new BigDecimal("1.00"),
+                new BigDecimal("2.00"), new BigDecimal("2.00"), BigDecimal.ZERO, new BigDecimal("102.00"));
+        when(simulador.simular(any(), anyString(), any(), any(), anyInt(), any(), any(), anyBoolean()))
+                .thenReturn(new SimulacionOrden("AAPL", LadoOrden.COMPRA, TipoOrden.MARKET, 1,
+                        new BigDecimal("100.00"), comision, true, precioCerradoSinApertura));
+        when(ordenes.crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(), any(), any(),
+                any(), anyString(), anyString(), anyString(), any(), anyBoolean(), any())).thenReturn(
+                new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false, null, "America/New_York"));
+
+        servicio.crear(USUARIO, USUARIO, "AAPL", LadoOrden.COMPRA, null,
+                TipoOrden.MARKET, 1, null, null, "clave-restriccion", false, true);
+
+        verify(ordenes).crear(any(), any(), anyString(), any(), any(), anyInt(), any(), any(), any(), any(),
+                any(), anyString(), anyString(), anyString(), any(), org.mockito.ArgumentMatchers.eq(true),
+                org.mockito.ArgumentMatchers.isNull());
+    }
+
     private static SimulacionOrden simulacion(boolean suficiente) {
         BigDecimal precio = new BigDecimal("100.00");
         var comision = new ComisionCalculada(new BigDecimal("200.00"), new BigDecimal("2.00"),

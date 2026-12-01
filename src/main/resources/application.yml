@@ -74,6 +74,10 @@ accionesud:
     webhook-secret: ${STRIPE_WEBHOOK_SECRET_SUSCRIPCIONES:}
     url-exito: ${SUSCRIPCIONES_URL_EXITO:http://localhost:5173/premium?pago=exito}
     url-cancelacion: ${SUSCRIPCIONES_URL_CANCELACION:http://localhost:5173/premium?pago=cancelado}
+  # SCRUM-41: reevaluación de órdenes encoladas frente a cambios de horarios y restricciones.
+  ordenes:
+    programadas:
+      intervalo-ms: ${ORDENES_PROGRAMADAS_INTERVALO_MS:30000}
   # Alertas de precio (SCRUM-55): se evalúan con las cotizaciones en caché.
   alertas:
     evaluador-habilitado: ${ALERTAS_EVALUADOR_HABILITADO:true}

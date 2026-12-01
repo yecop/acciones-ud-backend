@@ -13,7 +13,15 @@ public record PrecioSimulacion(String ticker,
                                String advertenciaCodigo,
                                String advertenciaMensaje,
                                boolean mercadoAbierto,
-                               Instant proximaApertura) {
+                               Instant proximaApertura,
+                               String zonaHoraria) {
+
+    public PrecioSimulacion(String ticker, String mercadoCodigo, BigDecimal precio, Instant actualizadoEn,
+                            boolean desactualizada, String advertenciaCodigo, String advertenciaMensaje,
+                            boolean mercadoAbierto, Instant proximaApertura) {
+        this(ticker, mercadoCodigo, precio, actualizadoEn, desactualizada, advertenciaCodigo,
+                advertenciaMensaje, mercadoAbierto, proximaApertura, null);
+    }
 
     public PrecioSimulacion {
         Objects.requireNonNull(ticker);
