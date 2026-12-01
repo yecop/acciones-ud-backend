@@ -84,6 +84,34 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
     }
 
     @Test
+    void activaUnaOrdenCondicionalUnaSolaVezYGuardaElPrecioEnElHistorial() {
+        UUID ordenId = transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL",
+                LadoOrden.COMPRA, TipoOrden.STOP_LOSS, 1, null, new BigDecimal("180.00"),
+                new BigDecimal("180.00"), new BigDecimal("183.60"),
+                Instant.parse("2026-11-30T15:00:00Z"), "stop-activacion", "hash-stop-activacion",
+                "trace-creacion", null, false, null)).id();
+        assertEquals(1, adapter.buscarPendientesCondicionales().size());
+
+        boolean primera = transaccion.execute(status -> adapter.activarSiPendiente(ordenId,
+                new BigDecimal("181.25"), Instant.parse("2026-11-30T15:01:00Z"),
+                "trace-activacion", "STOP_LOSS cumplida"));
+        boolean repetida = transaccion.execute(status -> adapter.activarSiPendiente(ordenId,
+                new BigDecimal("181.30"), Instant.parse("2026-11-30T15:02:00Z"),
+                "trace-repetido", "STOP_LOSS cumplida"));
+
+        assertTrue(primera);
+        assertEquals(false, repetida);
+        assertEquals("ACTIVADA", jdbc.queryForObject("""
+                SELECT e.nombre FROM orden o JOIN estado_orden e ON e.id=o.estado_orden_id WHERE o.id=?
+                """, String.class, ordenId));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?",
+                Integer.class, ordenId));
+        assertEquals(0, new BigDecimal("181.25").compareTo(jdbc.queryForObject(
+                "SELECT precio_referencia FROM orden_historial_estado WHERE orden_id=? ORDER BY id DESC LIMIT 1",
+                BigDecimal.class, ordenId)));
+    }
+
+    @Test
     void persisteLaAperturaProgramadaCuandoLaOrdenSeEncola() {
         Instant apertura = Instant.parse("2026-12-01T14:30:00Z");
         transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", LadoOrden.COMPRA,

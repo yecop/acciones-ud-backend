@@ -102,17 +102,33 @@ class SimularOrdenServiceTest {
     @Test
     void stopLossYTakeProfitUsanPrecioStopEnElCalculo() {
         SimularOrdenService servicio = servicio(new Saldo(new BigDecimal("1000"), BigDecimal.ZERO), Map.of());
-        BigDecimal precioStop = new BigDecimal("120.00");
+        BigDecimal precioStop = new BigDecimal("180.00");
 
         var stopLoss = servicio.simular(USUARIO, "AAPL", LadoOrden.COMPRA, TipoOrden.STOP_LOSS,
                 2, null, precioStop, false);
         var takeProfit = servicio.simular(USUARIO, "AAPL", LadoOrden.COMPRA, TipoOrden.TAKE_PROFIT,
-                2, null, precioStop, false);
+                2, null, new BigDecimal("120.00"), false);
 
         assertThat(stopLoss.precioEstimado()).isEqualByComparingTo(precioStop);
-        assertThat(takeProfit.precioEstimado()).isEqualByComparingTo(precioStop);
-        assertThat(stopLoss.comision().totalTransaccion()).isEqualByComparingTo("240.00");
+        assertThat(takeProfit.precioEstimado()).isEqualByComparingTo("120.00");
+        assertThat(stopLoss.comision().totalTransaccion()).isEqualByComparingTo("360.00");
         assertThat(takeProfit.comision().totalTransaccion()).isEqualByComparingTo("240.00");
+    }
+
+    @Test
+    void stopLossRechazaPrecioEnDireccionIncorrectaParaCompra() {
+        SimularOrdenService servicio = servicio(new Saldo(new BigDecimal("1000"), BigDecimal.ZERO), Map.of());
+        assertThatThrownBy(() -> servicio.simular(USUARIO, "AAPL", LadoOrden.COMPRA, TipoOrden.STOP_LOSS,
+                1, null, new BigDecimal("170.00"), false))
+                .isInstanceOf(ValidacionException.class);
+    }
+
+    @Test
+    void rechazaPrecioStopEnOrdenLimit() {
+        SimularOrdenService servicio = servicio(new Saldo(new BigDecimal("1000"), BigDecimal.ZERO), Map.of());
+        assertThatThrownBy(() -> servicio.simular(USUARIO, "AAPL", LadoOrden.COMPRA, TipoOrden.LIMIT,
+                1, new BigDecimal("170.00"), new BigDecimal("160.00"), false))
+                .isInstanceOf(ValidacionException.class);
     }
 
     private SimularOrdenService servicio(Saldo saldo, Map<String, BigDecimal> valores) {

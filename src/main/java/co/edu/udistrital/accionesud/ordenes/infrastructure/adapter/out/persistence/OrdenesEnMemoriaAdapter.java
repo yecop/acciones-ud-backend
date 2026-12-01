@@ -2,6 +2,7 @@ package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.out.persiste
 
 import co.edu.udistrital.accionesud.cuenta.domain.exception.ConflictoIdempotenciaException;
 import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCreada;
+import co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCondicionalPendiente;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenesPort;
 import co.edu.udistrital.accionesud.ordenes.domain.model.LadoOrden;
 import co.edu.udistrital.accionesud.shared.domain.model.TipoOrden;
@@ -17,8 +18,34 @@ import java.util.UUID;
  * no reserva efectivo ni acciones y no debe utilizarse en pruebas de persistencia o rollback.
  */
 public class OrdenesEnMemoriaAdapter implements OrdenesPort {
-    private record Entrada(String hash, OrdenCreada orden) { }
+    private record Entrada(String hash, OrdenCreada orden, String ticker, LadoOrden lado,
+                           TipoOrden tipo, BigDecimal precioStop) { }
     private final Map<String, Entrada> ordenes = new HashMap<>();
+
+    @Override
+    public synchronized java.util.List<OrdenCondicionalPendiente> buscarPendientesCondicionales() {
+        return ordenes.values().stream()
+                .filter(e -> "PENDIENTE".equals(e.orden().estado()))
+                .filter(e -> e.tipo() == TipoOrden.STOP_LOSS || e.tipo() == TipoOrden.TAKE_PROFIT)
+                .map(e -> new OrdenCondicionalPendiente(e.orden().id(), e.ticker(), e.lado(), e.tipo(), e.precioStop()))
+                .toList();
+    }
+
+    @Override
+    public synchronized boolean activarSiPendiente(UUID ordenId, BigDecimal precioObservado, Instant observadoEn,
+                                                   String traceId, String motivo) {
+        for (var entrada : ordenes.entrySet()) {
+            Entrada valor = entrada.getValue();
+            if (valor.orden().id().equals(ordenId) && "PENDIENTE".equals(valor.orden().estado())) {
+                OrdenCreada anterior = valor.orden();
+                ordenes.put(entrada.getKey(), new Entrada(valor.hash(),
+                        new OrdenCreada(anterior.id(), "ACTIVADA", anterior.creadaEn(), false),
+                        valor.ticker(), valor.lado(), valor.tipo(), valor.precioStop()));
+                return true;
+            }
+        }
+        return false;
+    }
 
     @Override
     public synchronized Optional<OrdenCreada> buscarPorClave(UUID inversionistaId, String clave, String hash) {
@@ -38,7 +65,8 @@ public class OrdenesEnMemoriaAdapter implements OrdenesPort {
         Optional<OrdenCreada> previa = buscarPorClave(inversionistaId, clave, hash);
         if (previa.isPresent()) return previa.get();
         OrdenCreada creada = new OrdenCreada(UUID.randomUUID(), "PENDIENTE", Instant.now(), false);
-        ordenes.put(inversionistaId + ":" + clave, new Entrada(hash, creada));
+        ordenes.put(inversionistaId + ":" + clave,
+                new Entrada(hash, creada, ticker, lado, tipo, precioStop));
         return creada;
     }
 }

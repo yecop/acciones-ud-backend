@@ -11,12 +11,21 @@ public final class ValidadorPrecioOrden {
     public static void validar(TipoOrden tipo, BigDecimal precioLimite, BigDecimal precioStop) {
         validarRango(precioLimite, "precioLimite");
         validarRango(precioStop, "precioStop");
+        if (tipo == TipoOrden.MARKET && (precioLimite != null || precioStop != null)) {
+            throw new ValidacionException("precio", "MARKET no admite precioLimite ni precioStop");
+        }
         if (tipo == TipoOrden.LIMIT && (precioLimite == null || precioLimite.signum() <= 0)) {
             throw new ValidacionException("precioLimite", "es obligatorio y debe ser mayor que 0 para LIMIT");
+        }
+        if (tipo == TipoOrden.LIMIT && precioStop != null) {
+            throw new ValidacionException("precioStop", "no se admite para LIMIT");
         }
         if ((tipo == TipoOrden.STOP_LOSS || tipo == TipoOrden.TAKE_PROFIT)
                 && (precioStop == null || precioStop.signum() <= 0)) {
             throw new ValidacionException("precioStop", "es obligatorio y debe ser mayor que 0 para este tipo");
+        }
+        if ((tipo == TipoOrden.STOP_LOSS || tipo == TipoOrden.TAKE_PROFIT) && precioLimite != null) {
+            throw new ValidacionException("precioLimite", "no se admite para órdenes condicionales");
         }
     }
 

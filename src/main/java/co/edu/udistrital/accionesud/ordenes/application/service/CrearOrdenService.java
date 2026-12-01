@@ -45,8 +45,8 @@ public class CrearOrdenService implements CrearOrdenUseCase {
         if (claveNormalizada == null || claveNormalizada.isEmpty() || claveNormalizada.length() > 80) {
             throw new ValidacionException("Idempotency-Key", "es obligatoria y debe tener máximo 80 caracteres");
         }
-        if (tipo != TipoOrden.MARKET && tipo != TipoOrden.LIMIT) {
-            throw new ValidacionException("tipo", "solo MARKET y LIMIT están permitidos");
+        if (tipo == TipoOrden.TRAILING_STOP) {
+            throw new ValidacionException("tipo", "TRAILING_STOP no está disponible por ahora");
         }
         ValidadorPrecioOrden.validar(tipo, precioLimite, precioStop);
         String simbolo = ticker == null ? null : ticker.trim().toUpperCase(Locale.ROOT);

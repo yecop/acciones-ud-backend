@@ -205,9 +205,19 @@ la actualización invalida la caché para que la siguiente simulación use el va
 
 `POST /api/v1/ordenes` requiere JWT de `INVERSIONISTA` o `COMISIONISTA` y el header
 `Idempotency-Key` (obligatorio, máximo 80 caracteres; se recortan espacios antes de validarlo).
-Acepta los campos `ticker`, `lado`, `tipo` (`MARKET` o `LIMIT`), `cantidad` y, para `LIMIT`,
-`precioLimite`. Responde `201` al crear la orden y `200` si repite la misma solicitud con la
-misma clave; reutilizar la clave para otro contenido responde `409 CONFLICTO_IDEMPOTENCIA`.
+Acepta los campos `ticker`, `lado`, `tipo` (`MARKET`, `LIMIT`, `STOP_LOSS` o `TAKE_PROFIT`),
+`cantidad` y el precio requerido por el tipo. Responde `201` al crear la orden y `200` si repite la
+misma solicitud con la misma clave; reutilizar la clave para otro contenido responde
+`409 CONFLICTO_IDEMPOTENCIA`.
+
+Las órdenes condicionales requieren `precioStop` y una cotización actual. STOP_LOSS y TAKE_PROFIT
+validan la dirección del disparador según lado y tipo. El evaluador consulta periódicamente la
+caché de cotizaciones durante el horario del mercado; al cumplirse la condición pasa la orden de
+`PENDIENTE` a `ACTIVADA` y guarda el precio observado en `orden_historial_estado` en la misma
+transacción. La actualización solo se aplica a órdenes aún pendientes, así que varios ciclos no
+generan activaciones duplicadas. El intervalo se configura con
+`accionesud.ordenes.condicionales.intervalo-ms` (5 segundos por defecto) y se puede deshabilitar con
+`accionesud.ordenes.condicionales.habilitado=false`.
 Una solicitud con mercado cerrado responde `409 MERCADO_CERRADO` e incluye
 `datos.proximaApertura`; si se reintenta con `confirmarEncolamiento: true`, queda programada
 para esa apertura. El estado inicial, historial y reserva de fondos o acciones se escriben en
