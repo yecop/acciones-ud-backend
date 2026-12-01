@@ -144,7 +144,7 @@ para validar `clean verify` en CI.
 | GET | `/api/v1/ordenes/{id}` | consulta el detalle de una orden propia o autorizada |
 | GET | `/api/v1/ordenes/{id}/historial` | consulta historial de estados paginado |
 | GET | `/api/v1/ordenes/{id}/transacciones` | consulta transacciones de ejecución paginadas |
-| POST | `/api/v1/ordenes/{id}/cancelacion` | cancela una orden pendiente no enviada al broker y libera sus reservas |
+| POST | `/api/v1/ordenes/{id}/cancelar` (alias: `/cancelacion`) | cancela una orden pendiente no enviada al broker y libera sus reservas |
 | GET | `/api/v1/perfil` | datos del inversionista autenticado (rol INVERSIONISTA) |
 | PATCH | `/api/v1/perfil` | actualiza datos del perfil de forma parcial |
 | GET | `/api/v1/perfil/preferencias` | preferencias operativas (valores por defecto si no se han guardado) |
@@ -240,8 +240,8 @@ máximo 100 por página). La respuesta incluye `contenido`, página, tamaño, to
 orden descendente por fecha de creación e ID. El detalle se obtiene en `GET /{id}`; las ejecuciones y el
 historial se consultan en `GET /{id}/transacciones` y `GET /{id}/historial`, también paginados.
 
-`POST /{id}/cancelacion` cancela solo órdenes en estado `PENDIENTE` que todavía no tengan identificador de
-broker ni fecha de envío. En una sola transacción cambia el estado a `CANCELADA`, libera efectivo o acciones
+`POST /{id}/cancelar` (también disponible como `POST /{id}/cancelacion`) cancela solo órdenes en estado
+`PENDIENTE` que todavía no tengan identificador de broker ni fecha de envío. En una sola transacción cambia el estado a `CANCELADA`, libera efectivo o acciones
 y agrega el evento al historial con actor y `traceId`. Si el estado ya avanzó o la orden fue enviada al broker,
 responde `409 TRANSICION_ORDEN_NO_PERMITIDA` y conserva la reserva; la aplicación solo libera reservas cuando
 la cancelación local es segura.

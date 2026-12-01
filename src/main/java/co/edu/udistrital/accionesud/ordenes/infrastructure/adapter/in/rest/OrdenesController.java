@@ -94,7 +94,7 @@ public class OrdenesController {
         return consultas.transacciones(inversionistaAutorizado(auth, inversionistaId), ordenId, pagina, tamano);
     }
 
-    @PostMapping("/{ordenId}/cancelacion")
+    @PostMapping({"/{ordenId}/cancelacion", "/{ordenId}/cancelar"})
     @PreAuthorize("hasAnyRole('INVERSIONISTA', 'COMISIONISTA')")
     @Operation(summary = "Cancela una orden pendiente no enviada al broker")
     @ApiResponse(responseCode = "204", description = "Orden cancelada y reservas liberadas")

@@ -179,4 +179,12 @@ class OrdenesControllerIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
     }
+
+    @Test
+    void rutaCancelarEsperadaPorElFrontEstaDisponible() throws Exception {
+        mvc.perform(post("/api/v1/ordenes/{ordenId}/cancelar", UUID.randomUUID())
+                        .with(user(inversionista.toString()).roles("INVERSIONISTA")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codigo").value("NO_ENCONTRADO"));
+    }
 }
