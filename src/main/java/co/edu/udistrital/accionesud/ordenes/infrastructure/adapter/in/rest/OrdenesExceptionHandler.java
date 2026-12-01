@@ -1,6 +1,8 @@
 package co.edu.udistrital.accionesud.ordenes.infrastructure.adapter.in.rest;
 
 import co.edu.udistrital.accionesud.ordenes.domain.exception.MercadoCerradoException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoCancelableException;
+import co.edu.udistrital.accionesud.ordenes.domain.exception.OrdenNoEncontradaException;
 import co.edu.udistrital.accionesud.shared.infrastructure.adapter.in.rest.error.ErrorResponse;
 import co.edu.udistrital.accionesud.shared.infrastructure.adapter.in.rest.error.ErrorResponseFactory;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +29,22 @@ public class OrdenesExceptionHandler {
         Map<String, Object> datos = new LinkedHashMap<>();
         if (ex.getProximaApertura() != null) datos.put("proximaApertura", ex.getProximaApertura());
         ErrorResponse error = factory.crear(request, HttpStatus.CONFLICT, ex.getCodigo(), ex.getMessage(), List.of(), datos);
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
+    @ExceptionHandler(OrdenNoEncontradaException.class)
+    public ResponseEntity<ErrorResponse> ordenNoEncontrada(OrdenNoEncontradaException ex,
+                                                           HttpServletRequest request) {
+        ErrorResponse error = factory.crear(request, HttpStatus.NOT_FOUND, ex.getCodigo(), ex.getMessage(),
+                List.of(), Map.of());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    }
+
+    @ExceptionHandler(OrdenNoCancelableException.class)
+    public ResponseEntity<ErrorResponse> ordenNoCancelable(OrdenNoCancelableException ex,
+                                                           HttpServletRequest request) {
+        ErrorResponse error = factory.crear(request, HttpStatus.CONFLICT, ex.getCodigo(), ex.getMessage(),
+                List.of(), Map.of());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
     }
 }
