@@ -1,3 +1,8 @@
+server:
+  # Detrás del balanceador: la IP real del cliente la resuelve Tomcat (RemoteIpValve), que solo
+  # acepta X-Forwarded-For de proxies internos.
+  forward-headers-strategy: native
+
 spring:
   config:
     activate:

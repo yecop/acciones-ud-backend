@@ -107,6 +107,11 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
     public List<OrdenLocal> pendientesDeSincronizacion() {
         return jdbc.query(COLUMNAS + """
                 WHERE o.estado_orden_id NOT IN (5, 6, 7, 9, 10, 11)
+                  AND o.client_order_id IS NOT NULL
+                  -- V16 le puso client_order_id a todas las órdenes: solo cuentan las que sí pasaron por
+                  -- Alpaca (hubo un intento de envío, Alpaca devolvió un id o hay un estado externo).
+                  AND (o.intentos_envio > 0 OR o.primer_intento_en IS NOT NULL
+                       OR o.broker_order_id IS NOT NULL OR o.estado_externo IS NOT NULL)
                   AND (o.broker_order_id IS NULL OR o.estado_externo IS NULL
                        OR o.estado_externo IN ('unknown', 'new', 'accepted',
                                                'partially_filled', 'pending_cancel'))

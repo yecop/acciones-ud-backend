@@ -52,6 +52,13 @@ import java.util.UUID;
 @Configuration
 public class CompartidoBeansConfig {
 
+    /** Aísla a los consumidores de eventos de dominio: si uno falla, los demás igual lo reciben. */
+    @Bean(name = org.springframework.context.support.AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME)
+    public org.springframework.context.event.ApplicationEventMulticaster applicationEventMulticaster(
+            org.springframework.beans.factory.BeanFactory beanFactory) {
+        return new co.edu.udistrital.accionesud.shared.infrastructure.adapter.out.evento.MulticasterEventosDominio(beanFactory);
+    }
+
     private static final Logger log = LoggerFactory.getLogger(CompartidoBeansConfig.class);
     private static final String INTEGRACIONES = "accionesud.integraciones";
 
