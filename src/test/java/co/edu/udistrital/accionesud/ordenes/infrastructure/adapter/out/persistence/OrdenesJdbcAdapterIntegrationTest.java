@@ -101,6 +101,49 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
     }
 
     @Test
+    void cancelaOrdenPendienteMigradaConClientOrderIdBackfillYLiberaFondos() {
+        var creada = ejecutar(compra("cancelar-migrada", "huella-cancelar-migrada", new BigDecimal("100.00")));
+        // V16 rellena client_order_id con el UUID de las órdenes anteriores, aunque nunca se enviaran.
+        jdbc.update("UPDATE orden SET client_order_id=? WHERE id=?", creada.id().toString(), creada.id());
+
+        transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(), usuarioId,
+                "trace-cancelar-migrada"));
+
+        assertEquals("CANCELADA", jdbc.queryForObject("SELECT e.nombre FROM orden o JOIN estado_orden e "
+                + "ON e.id=o.estado_orden_id WHERE o.id=?", String.class, creada.id()));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?",
+                Integer.class, creada.id()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM movimiento_fondos WHERE orden_id=? "
+                + "AND tipo='LIBERACION' AND trace_id='trace-cancelar-migrada'", Integer.class, creada.id()));
+        assertEquals(0, new BigDecimal("1000.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        assertEquals(0, new BigDecimal("0.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+    }
+
+    @Test
+    void bloqueaCancelacionCuandoLaOrdenTieneUnIntentoDeEnvioIncierto() {
+        var creada = ejecutar(compra("cancelar-incierta", "huella-cancelar-incierta", new BigDecimal("100.00")));
+        var intento = java.sql.Timestamp.from(Instant.parse("2026-11-30T15:01:00Z"));
+        jdbc.update("UPDATE orden SET client_order_id=?, intentos_envio=1, primer_intento_en=?, "
+                        + "ultimo_intento_en=?, estado_externo='unknown' WHERE id=?",
+                creada.id().toString(), intento, intento, creada.id());
+
+        assertThrows(co.edu.udistrital.accionesud.ordenes.domain.exception.TransicionOrdenNoPermitidaException.class,
+                () -> transaccion.executeWithoutResult(status -> adapter.cancelar(usuarioId, creada.id(),
+                        usuarioId, "trace-no-cancelar-incierta")));
+
+        assertEquals("PENDIENTE", jdbc.queryForObject("SELECT e.nombre FROM orden o JOIN estado_orden e "
+                + "ON e.id=o.estado_orden_id WHERE o.id=?", String.class, creada.id()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM orden_historial_estado WHERE orden_id=?",
+                Integer.class, creada.id()));
+        assertEquals(0, new BigDecimal("100.00").compareTo(jdbc.queryForObject(
+                "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", BigDecimal.class, cuentaId)));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM movimiento_fondos WHERE orden_id=? "
+                + "AND tipo='LIBERACION'", Integer.class, creada.id()));
+    }
+
+    @Test
     void cancelarVentaLiberaAccionesReservadas() {
         jdbc.update("INSERT INTO posicion(cuenta_id, accion_id, cantidad, precio_promedio_compra) VALUES (?, ?, 8, 90.00)",
                 cuentaId, accionId);

@@ -207,16 +207,19 @@ public class OrdenesJdbcAdapter implements OrdenesRepositorioPort {
     public void cancelar(UUID inversionistaId, UUID ordenId, UUID actorId, String traceId) {
         Object[] datos = jdbc.query("""
                 SELECT o.cuenta_id, o.accion_id, o.lado, o.estado_orden_id, e.nombre, o.cantidad,
-                       o.monto_reservado, o.precio_referencia, o.client_order_id, o.broker_order_id,
-                       o.enviada_a_mercado_en
+                       o.monto_reservado, o.precio_referencia, o.broker_order_id, o.enviada_a_mercado_en,
+                       o.intentos_envio, o.primer_intento_en, o.ultimo_intento_en, o.estado_externo
                 FROM orden o JOIN cuenta_corretaje c ON c.id=o.cuenta_id JOIN estado_orden e ON e.id=o.estado_orden_id
                 WHERE c.inversionista_id=? AND o.id=? FOR UPDATE OF o, c
                 """, (rs, i) -> new Object[]{rs.getObject(1, UUID.class), rs.getInt(2), rs.getString(3),
                 rs.getInt(4), rs.getString(5), rs.getInt(6), rs.getBigDecimal(7), rs.getBigDecimal(8),
-                rs.getString(9), rs.getString(10), rs.getTimestamp(11)}, inversionistaId, ordenId)
+                rs.getString(9), rs.getTimestamp(10), rs.getInt(11), rs.getTimestamp(12),
+                rs.getTimestamp(13), rs.getString(14)}, inversionistaId, ordenId)
                 .stream().findFirst().orElseThrow(OrdenNoEncontradaException::new);
         String estado = (String) datos[4];
-        if ((int) datos[3] != 1 || datos[8] != null || datos[9] != null || datos[10] != null)
+        boolean envioIniciado = (int) datos[10] > 0 || datos[11] != null || datos[12] != null
+                || datos[8] != null || datos[9] != null || datos[13] != null;
+        if ((int) datos[3] != 1 || envioIniciado)
             throw new TransicionOrdenNoPermitidaException(estado);
         UUID cuentaId = (UUID) datos[0]; int accionId = (int) datos[1];
         String lado = (String) datos[2]; int cantidad = (int) datos[5];
