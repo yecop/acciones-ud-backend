@@ -100,11 +100,11 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son trece. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son catorce. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
 `NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
-`ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest`,
+`ComisionistasPostgresIntegrationTest`, `ReportesPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest`,
 `SeguimientoPostgresIntegrationTest` y
 `OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
@@ -168,6 +168,8 @@ para validar `clean verify` en CI.
 | GET | `/api/v1/estrategias` | estrategias de sus clientes (rol COMISIONISTA) |
 | POST | `/api/v1/estrategias` | crea una estrategia para un cliente |
 | PATCH | `/api/v1/estrategias/{id}` | cambia nombre, descripción o estado |
+| GET | `/api/v1/reportes/usuario` | reporte JSON del inversionista autenticado (`desde`, `hasta`, `pagina`, `tamano`) |
+| GET | `/api/v1/reportes/comisionista` | reporte JSON de un cliente vigente (`clienteId`, `desde`, `hasta`, `pagina`, `tamano`) |
 
 ### Simulación de órdenes (SCRUM-37)
 
