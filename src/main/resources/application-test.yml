@@ -14,6 +14,7 @@ spring:
 accionesud:
   integraciones:
     premium: simulado
+    comisionistas: memoria
   auth:
     jwt:
       secreto: ${AUTH_JWT_SECRET:test-secreto-jwt-acciones-ud-2026-32bytes-minimo}

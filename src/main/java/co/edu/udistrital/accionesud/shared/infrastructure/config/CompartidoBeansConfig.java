@@ -43,9 +43,10 @@ import java.util.UUID;
  *   {@code auditoria_evento}.</li>
  *   <li>Sin base de datos (perfil {@code test}): transacción local y auditoría en memoria, con
  *   el mismo contrato (eventos y auditoría solo tras commit).</li>
- *   <li>Broker, premium y comisionistas usan adaptadores simulados hasta que SCRUM-43, 54 y 52
- *   registren los reales con {@code accionesud.integraciones.broker=alpaca},
- *   {@code premium=stripe} y {@code comisionistas=jdbc}.</li>
+ *   <li>Broker y premium usan adaptadores simulados hasta que SCRUM-43 y 54 registren los reales
+ *   con {@code accionesud.integraciones.broker=alpaca} y {@code premium=stripe}. Comisionistas
+ *   usa {@code comisionistas=jdbc} (SCRUM-52) con base de datos y {@code memoria} en el perfil
+ *   {@code test}.</li>
  * </ul>
  */
 @Configuration

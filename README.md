@@ -100,11 +100,12 @@ La aplicacion queda en `http://localhost:8080`.
 
 `verify` ejecuta pruebas unitarias, pruebas de integracion y reglas ArchUnit.
 
-Las pruebas con infraestructura real son doce. Las que necesitan PostgreSQL
+Las pruebas con infraestructura real son trece. Las que necesitan PostgreSQL
 (`AuthIntegrationTest`, `RegistroIntegrationTest`, `PerfilIntegrationTest`,
 `MigracionesIntegrationTest`, `AuditoriaPostgresIntegrationTest`,
 `NotificacionesPostgresIntegrationTest`, `CuentaFondosPostgresIntegrationTest`,
-`SuscripcionesPostgresIntegrationTest`, `SeguimientoPostgresIntegrationTest` y
+`ComisionistasPostgresIntegrationTest`, `SuscripcionesPostgresIntegrationTest`,
+`SeguimientoPostgresIntegrationTest` y
 `OrdenesJdbcAdapterIntegrationTest`) comparten un unico contenedor `postgres:16-alpine` gestionado
 desde `src/test/java/co/edu/udistrital/accionesud/support`; el datasource y Flyway
 (`classpath:db/migration`) se registran de forma centralizada y antes de cada prueba se
@@ -158,6 +159,15 @@ para validar `clean verify` en CI.
 | POST | `/api/v1/alertas` | crea `{ticker, condicion, precioObjetivo}` |
 | DELETE | `/api/v1/alertas/{id}` | desactiva sin borrar |
 | PATCH | `/api/v1/alertas/{id}` | reactiva o desactiva `{activa}` |
+| GET | `/api/v1/comisionistas` | comisionistas activos y con certificación vigente (rol INVERSIONISTA) |
+| GET | `/api/v1/perfil/comisionista` | comisionista vigente del inversionista; 204 si no tiene |
+| PUT | `/api/v1/perfil/comisionista` | asigna o cambia el comisionista |
+| DELETE | `/api/v1/perfil/comisionista` | finaliza la relación vigente |
+| GET | `/api/v1/clientes` | clientes con relación vigente (rol COMISIONISTA) |
+| GET | `/api/v1/clientes/{id}` | detalle del cliente; 404 si no es su cliente |
+| GET | `/api/v1/estrategias` | estrategias de sus clientes (rol COMISIONISTA) |
+| POST | `/api/v1/estrategias` | crea una estrategia para un cliente |
+| PATCH | `/api/v1/estrategias/{id}` | cambia nombre, descripción o estado |
 
 ### Simulación de órdenes (SCRUM-37)
 
@@ -414,6 +424,49 @@ premium por `AccesoPremiumPort`: sin suscripción activa responde `403 FUNCION_P
   reactiva. Cada disparo queda en `auditoria_evento` (`ALERTA_PRECIO_DISPARADA`, con precio y
   `traceId`) y publica `AlertaPrecioDisparada`, que crea la notificación `ALERTA_PRECIO`.
   `ALERTAS_EVALUADOR_HABILITADO=false` lo apaga.
+
+### Comisionistas (SCRUM-52)
+
+El módulo `comisionistas` administra la relación inversionista–comisionista sobre las tablas
+`comisionista`, `asignacion_comisionista` y `estrategia_cliente` (V14). Cada inversionista
+tiene como máximo un comisionista vigente (`finalizada_en IS NULL`, índice único).
+
+- **Asignar y cambiar:** `PUT /api/v1/perfil/comisionista {"comisionistaId": "..."}` (rol
+  INVERSIONISTA). Solo se asigna un comisionista con `activo = true`, usuario `ACTIVO` y
+  certificación vigente hoy (`certificado_desde <= hoy <= certificado_hasta`, o sin fecha de
+  fin); si no, `422 COMISIONISTA_NO_HABILITADO`. Un comisionista inexistente responde
+  `404 COMISIONISTA_NO_ENCONTRADO`. Si ya tenía otro, la relación anterior se finaliza y la nueva
+  se crea en la misma transacción (se bloquea la fila del inversionista). Repetir con el
+  comisionista vigente no cambia nada. Responde
+  `{id, comisionista: {id, nombre, entidadCertificadora, certificadoHasta}, asignadaEn}`.
+- **Terminar:** `DELETE /api/v1/perfil/comisionista` responde 204, también si no había relación.
+- **Auditoría y avisos:** cada asignación y cada finalización quedan en `auditoria_evento`
+  (`ASOCIACION_COMISIONISTA_ASIGNADA` / `_FINALIZADA`, entidad `ASIGNACION_COMISIONISTA`, con
+  inversionista, comisionista, comisionista anterior o motivo, y `traceId`) y publican
+  `AsociacionComisionistaCambiada` (`ASIGNADA` o `FINALIZADA`), que notifica al inversionista y
+  al comisionista. Un cambio de comisionista produce una finalización y una asignación.
+- **Acceso a clientes:** `AccesoComisionistaPort` usa ahora `asignacion_comisionista`
+  (`COMISIONISTAS_ADAPTADOR=jdbc`; en el perfil `test` sigue en memoria). Un comisionista solo
+  ve u opera a un cliente con relación vigente y mientras siga activo y certificado; en otro caso
+  `403 ACCESO_DENEGADO`. Para repartir la comisión (`comisionistaVigenteDe`) basta la relación.
+- **Clientes:** `GET /api/v1/clientes?pagina=0&tamano=20` y `GET /api/v1/clientes/{id}` (rol
+  COMISIONISTA) devuelven `{id, nombre, correo, nivelExperiencia, nivelRiesgo, asociadoDesde}`.
+  Un cliente inexistente o de otro comisionista responde `404 CLIENTE_NO_ENCONTRADO`, sin revelar
+  cuál de los dos casos es.
+- **Estrategias:** pertenecen a la relación con un cliente. `POST /api/v1/estrategias
+  {clienteId, nombre, descripcion?}` (201), `PATCH /api/v1/estrategias/{id} {nombre?,
+  descripcion?, estado?}` y `GET /api/v1/estrategias?clienteId=&estado=ACTIVA|ARCHIVADA`. No se
+  borran: se archivan. El nombre es único dentro de la relación vigente con ese cliente
+  (`409 ESTRATEGIA_DUPLICADA`; `UNIQUE (asignacion_id, nombre)` de V14): si el cliente cambia de
+  comisionista, la nueva relación empieza sin estrategias y puede reutilizar el nombre. Cuando la
+  relación termina dejan de ser visibles para ese comisionista (`404 ESTRATEGIA_NO_ENCONTRADA`).
+  Crear y modificar también se audita (`ESTRATEGIA_CREADA` / `ESTRATEGIA_ACTUALIZADA`).
+- **Comisionista no habilitado:** si el comisionista queda inactivo, su usuario deja de estar
+  `ACTIVO` o su certificación vence, sus endpoints de clientes y estrategias responden
+  `403 ACCESO_DENEGADO` (mismo criterio que `AccesoComisionistaPort`). Repetir con `PUT` la
+  asociación que ya está vigente no cambia nada y responde `200`, aunque la certificación haya
+  vencido después; asociarse a un comisionista no habilitado sí responde
+  `422 COMISIONISTA_NO_HABILITADO`.
 
 ## Datos de mercado con cache (SCRUM-24)
 
