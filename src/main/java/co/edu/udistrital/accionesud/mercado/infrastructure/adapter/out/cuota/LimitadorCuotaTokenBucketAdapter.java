@@ -3,6 +3,7 @@ package co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.cuota;
 import co.edu.udistrital.accionesud.mercado.domain.model.EstadisticasCuota;
 import co.edu.udistrital.accionesud.mercado.domain.model.TokenBucket;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.LimitadorCuotaPort;
+import co.edu.udistrital.accionesud.mercado.domain.port.out.RegistroConsumoCuotaPort;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.RelojPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +30,10 @@ import java.util.Locale;
  *   ningún periodo se supere el tope (el balde por sí solo permitiría hasta 2×).</li>
  *   <li><b>Alarma</b>: si un intento superaría algún tope, se rechaza y se registra un log
  *   {@code ERROR} con el marcador {@code ALARMA_CUOTA_<PROVEEDOR>}.</li>
+ *   <li><b>Persistencia</b>: los límites marcados como persistentes (p. ej. la cuota mensual
+ *   de Marketstack) guardan cada llamada en un {@link RegistroConsumoCuotaPort} y, al crear
+ *   el limitador, recuperan las llamadas de la ventana vigente. Así un reinicio de la
+ *   aplicación no restablece la cuota del periodo de facturación.</li>
  * </ul>
  */
 public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
@@ -39,12 +44,19 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
     /** Evita inundar el log: como máximo una alarma cada 10 s. */
     private static final Duration ESPACIO_ENTRE_ALARMAS = Duration.ofSeconds(10);
 
-    /** Límite del plan de un proveedor: {@code llamadas} por {@code periodo}. */
-    public record Limite(long llamadas, Duration periodo) {
+    /**
+     * Límite del plan de un proveedor: {@code llamadas} por {@code periodo}. Si es
+     * {@code persistente}, el conteo de su ventana se conserva entre reinicios.
+     */
+    public record Limite(long llamadas, Duration periodo, boolean persistente) {
         public Limite {
             if (llamadas <= 0 || periodo == null || periodo.isZero() || periodo.isNegative()) {
                 throw new IllegalArgumentException("Límite de cuota inválido: " + llamadas + "/" + periodo);
             }
+        }
+
+        public Limite(long llamadas, Duration periodo) {
+            this(llamadas, periodo, false);
         }
 
         public static Limite porMinuto(long llamadas) {
@@ -55,15 +67,19 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
             return new Limite(llamadas, Duration.ofDays(1));
         }
 
-        /** Cuota mensual (periodo de 30 días). Útil para planes con tope por mes (p. ej. Marketstack). */
+        /**
+         * Cuota mensual, persistente entre reinicios (p. ej. Marketstack). La ventana móvil es de
+         * 31 días para que ningún mes calendario (≤ 31 días) pueda acumular más del tope.
+         */
         public static Limite porMes(long llamadas) {
-            return new Limite(llamadas, Duration.ofDays(30));
+            return new Limite(llamadas, Duration.ofDays(31), true);
         }
     }
 
     private final String proveedor;
     private final String marcadorAlarma;
     private final RelojPort reloj;
+    private final RegistroConsumoCuotaPort registro;
     private final List<Ventana> ventanas = new ArrayList<>();
 
     private long llamadasTotales;
@@ -73,6 +89,15 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
 
     public LimitadorCuotaTokenBucketAdapter(String proveedor, List<Limite> limites, int porcentajeTope,
                                             RelojPort reloj) {
+        this(proveedor, limites, porcentajeTope, reloj, null);
+    }
+
+    /**
+     * @param registro almacén del consumo de los límites persistentes; si es {@code null}, todos
+     *                 los límites se llevan solo en memoria.
+     */
+    public LimitadorCuotaTokenBucketAdapter(String proveedor, List<Limite> limites, int porcentajeTope,
+                                            RelojPort reloj, RegistroConsumoCuotaPort registro) {
         if (porcentajeTope <= 0 || porcentajeTope > 100) {
             throw new IllegalArgumentException("El porcentaje del tope debe estar entre 1 y 100");
         }
@@ -82,13 +107,27 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
         this.proveedor = proveedor;
         this.marcadorAlarma = PREFIJO_ALARMA + proveedor.toUpperCase(Locale.ROOT);
         this.reloj = reloj;
+        this.registro = registro;
         Instant inicio = reloj.ahora();
         for (Limite limite : limites) {
             long tope = Math.max(1, (limite.llamadas() * porcentajeTope) / 100);
-            ventanas.add(new Ventana(limite, tope, new TokenBucket(tope, tope, limite.periodo(), inicio)));
+            Ventana ventana = new Ventana(limite, tope, new TokenBucket(tope, tope, limite.periodo(), inicio));
+            if (esPersistente(limite)) {
+                // Recupera las llamadas de la ventana vigente: el reinicio no devuelve cuota.
+                List<Instant> previas = registro.llamadasDesde(proveedor, limite.periodo(),
+                        inicio.minus(limite.periodo()));
+                previas.forEach(ventana::recuperar);
+                log.info("Limitador de cuota {}: {} llamadas ya consumidas en la ventana de {}",
+                        proveedor, previas.size(), limite.periodo());
+            }
+            ventanas.add(ventana);
             log.info("Limitador de cuota {}: límite {} llamadas/{}, tope de diseño {}% = {}",
                     proveedor, limite.llamadas(), limite.periodo(), porcentajeTope, tope);
         }
+    }
+
+    private boolean esPersistente(Limite limite) {
+        return limite.persistente() && registro != null;
     }
 
     @Override
@@ -99,6 +138,9 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
         Ventana excedida = ventanas.stream().filter(v -> !v.tieneEspacio(ahora)).findFirst().orElse(null);
         if (excedida == null) {
             ventanas.forEach(v -> v.registrar(ahora));
+            ventanas.stream()
+                    .filter(v -> esPersistente(v.limite))
+                    .forEach(v -> registro.registrar(proveedor, v.limite.periodo(), ahora));
             llamadasTotales++;
             return true;
         }
@@ -155,6 +197,15 @@ public class LimitadorCuotaTokenBucketAdapter implements LimitadorCuotaPort {
         void registrar(Instant ahora) {
             balde.intentarConsumir(ahora);
             llamadas.addLast(ahora);
+        }
+
+        /**
+         * Reincorpora una llamada hecha antes del arranque. Cuenta en la ventana móvil (que es la
+         * que garantiza el tope del periodo) y descuenta una ficha del balde.
+         */
+        void recuperar(Instant instante) {
+            llamadas.addLast(instante);
+            balde.intentarConsumir(instante);
         }
     }
 }

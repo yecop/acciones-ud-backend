@@ -362,6 +362,19 @@ public class MercadosProperties {
         private long limiteLlamadasPorMinuto = 1;
         /** Cuota mensual del plan gratuito de Marketstack. */
         private long limiteLlamadasPorMes = 100;
+        /**
+         * Horas mínimas antes de volver a pedir el mismo ticker: el dato es un cierre diario,
+         * así que reconsultarlo antes solo gastaría cuota.
+         */
+        private long intervaloReconsultaHoras = 24;
+
+        public long getIntervaloReconsultaHoras() {
+            return intervaloReconsultaHoras;
+        }
+
+        public void setIntervaloReconsultaHoras(long intervaloReconsultaHoras) {
+            this.intervaloReconsultaHoras = intervaloReconsultaHoras;
+        }
 
         public String getBaseUrl() {
             return baseUrl;

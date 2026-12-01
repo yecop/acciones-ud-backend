@@ -204,14 +204,17 @@ accionesud:
         base-url: ${MARKETSTACK_BASE_URL:https://api.marketstack.com/v1}
         limite-llamadas-por-minuto: ${MARKETSTACK_LIMITE_LLAMADAS_MINUTO:1}
         limite-llamadas-por-mes: ${MARKETSTACK_LIMITE_LLAMADAS_MES:100}
+        # El conteo mensual se guarda en Redis (accionesud:cuota:*) y sobrevive a reinicios.
+        # El dato es un cierre diario: no se vuelve a pedir el mismo ticker antes de estas horas.
+        intervalo-reconsulta-horas: ${MARKETSTACK_INTERVALO_RECONSULTA_HORAS:24}
     # Servicio de Datos de Mercado (SCRUM-24): un único actualizador consulta a Alpaca
     # (una llamada agrupada cada intervalo-ms) y los endpoints leen siempre de la caché.
     cotizaciones:
       intervalo-ms: ${COTIZACIONES_INTERVALO_MS:5000}
       umbral-antiguedad-segundos: ${COTIZACIONES_UMBRAL_ANTIGUEDAD_SEGUNDOS:15}
       actualizador-habilitado: ${COTIZACIONES_ACTUALIZADOR_HABILITADO:true}
-      # LSE, TSE y ASX: Alpha Vantage -> Finnhub -> Polygon, un ticker por ciclo
-      # (el que lleva mas tiempo sin actualizarse) por los limites de los planes gratuitos.
+      # LSE, TSE y ASX: Marketstack (solo LSE) -> Alpha Vantage -> Finnhub -> Polygon, un ticker por ciclo
+      # (el que lleva mas tiempo sin pedirse) por los limites de los planes gratuitos.
       internacional:
         intervalo-ms: ${COTIZACIONES_INTERNACIONAL_INTERVALO_MS:60000}
         umbral-antiguedad-segundos: ${COTIZACIONES_INTERNACIONAL_UMBRAL_SEGUNDOS:1800}

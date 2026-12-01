@@ -38,7 +38,7 @@ public class ProveedorInternacionalConRespaldo implements ProveedorDatosMercadoP
         this.cadena = List.of(marketstack, alphaVantage, finnhub, polygon);
         boolean algunoDisponible = cadena.stream().anyMatch(ProveedorInternacional::estaDisponible);
         if (!algunoDisponible) {
-            log.warn("Ningún proveedor internacional configurado (Alpha Vantage/Finnhub/Polygon); "
+            log.warn("Ningún proveedor internacional configurado (Marketstack/Alpha Vantage/Finnhub/Polygon); "
                     + "el estado de LSE/TSE/ASX se calculará solo por horario.");
         }
     }

@@ -1,9 +1,18 @@
 package co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.http;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import co.edu.udistrital.accionesud.mercado.infrastructure.config.MercadosProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import java.time.Instant;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,5 +60,46 @@ class MercadoHttpClientRedaccionTest {
     void toleraNuloYVacio() {
         assertThat(MercadoHttpClient.redactar(null)).isNull();
         assertThat(MercadoHttpClient.redactar("")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("oculta access_key dentro del mensaje de una excepción")
+    void ocultaClaveEnMensajeDeExcepcion() {
+        String mensaje = "Illegal character in query at index 60: "
+                + "https://api.marketstack.com/v1/eod/latest?access_key=SECRETO123&symbols=SHEL XLON";
+        assertThat(MercadoHttpClient.redactar(mensaje)).doesNotContain("SECRETO123");
+    }
+
+    @Test
+    @DisplayName("no toca parámetros que solo terminan en 'key'")
+    void noTocaParametrosQueTerminanEnKey() {
+        String url = "https://example.com/q?monkey=banana";
+        assertThat(MercadoHttpClient.redactar(url)).isEqualTo(url);
+    }
+
+    @Test
+    @DisplayName("camino de error: el log no expone la clave ni en la URL ni en el mensaje de la excepción")
+    void caminoDeErrorNoExponeLaClave() {
+        Logger logger = (Logger) LoggerFactory.getLogger(MercadoHttpClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            MercadoHttpClient cliente = new MercadoHttpClient(new ObjectMapper(),
+                    () -> Instant.parse("2026-12-01T10:00:00Z"), new MercadosProperties());
+            // El espacio en el query hace que URI.create lance IllegalArgumentException cuyo
+            // mensaje incluye la URL completa, con la clave.
+            String url = "https://api.marketstack.com/v1/eod/latest?access_key=SECRETO123&symbols=SHEL XLON";
+
+            assertThat(cliente.getJsonSinCache(url, Map.of())).isEmpty();
+
+            assertThat(appender.list).isNotEmpty();
+            assertThat(appender.list).allSatisfy(evento -> {
+                assertThat(evento.getFormattedMessage()).doesNotContain("SECRETO123");
+                assertThat(evento.getFormattedMessage()).contains("access_key=***");
+            });
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 }

@@ -10,10 +10,12 @@ import co.edu.udistrital.accionesud.mercado.domain.port.out.ProveedorDatosMercad
 import co.edu.udistrital.accionesud.mercado.domain.port.out.RelojPort;
 import co.edu.udistrital.accionesud.mercado.infrastructure.adapter.out.proveedor.internacional.ProveedorInternacional;
 import co.edu.udistrital.accionesud.mercado.infrastructure.config.MercadosProperties;
+import co.edu.udistrital.accionesud.mercado.support.RelojControlable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,7 @@ class AdaptadorInternacionalDatosFailoverTest {
         private final Set<CodigoMercado> soportados;
         private final boolean devuelveDato;
         final AtomicInteger cotizaciones = new AtomicInteger();
+        Duration intervaloReconsulta = Duration.ZERO;
 
         ProveedorFake(String nombre, Set<CodigoMercado> soportados, boolean devuelveDato) {
             this.nombre = nombre;
@@ -47,7 +50,7 @@ class AdaptadorInternacionalDatosFailoverTest {
         @Override public boolean estaDisponible() { return true; }
         @Override public boolean soporta(CodigoMercado codigo) { return soportados.contains(codigo); }
         @Override public Optional<EstadoReportado> consultar(CodigoMercado codigo) { return Optional.empty(); }
-        // (campo auxiliar solo para la rama de "devuelve dato")
+        @Override public Duration intervaloMinimoReconsulta() { return intervaloReconsulta; }
 
         @Override
         public Optional<Cotizacion> cotizar(String simbolo, String ticker, Instant recibidoEn) {
@@ -127,5 +130,57 @@ class AdaptadorInternacionalDatosFailoverTest {
         assertThat(cotizaciones.get(0).fuente()).isEqualTo("MARKETSTACK");
         assertThat(marketstack.cotizaciones.get()).isEqualTo(1);
         assertThat(respaldo.cotizaciones.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("un dato EOD de Marketstack no se vuelve a pedir antes del intervalo de reconsulta")
+    void datoEodNoSeReconsultaAntesDelIntervalo() {
+        ProveedorFake marketstack = new ProveedorFake("MARKETSTACK", Set.of(CodigoMercado.LSE), true);
+        marketstack.intervaloReconsulta = Duration.ofHours(24);
+        ProveedorFake respaldo = new ProveedorFake("ALPHA_VANTAGE",
+                Set.of(CodigoMercado.LSE, CodigoMercado.TSE, CodigoMercado.ASX), true);
+        LimitadorContador limMarketstack = new LimitadorContador();
+        LimitadorContador limRespaldo = new LimitadorContador();
+        RelojControlable relojControlable = new RelojControlable(Instant.parse("2026-11-30T09:00:00Z"));
+
+        AdaptadorInternacionalDatos adaptador = new AdaptadorInternacionalDatos(
+                List.of(marketstack, respaldo),
+                Map.of("MARKETSTACK", limMarketstack, "ALPHA_VANTAGE", limRespaldo),
+                catalogoCon("SHEL", CodigoMercado.LSE),
+                new MercadosProperties.Internacional(),
+                relojControlable);
+
+        // Un ciclo por minuto durante una hora de mercado abierto.
+        for (int ciclo = 0; ciclo < 60; ciclo++) {
+            List<Cotizacion> cotizaciones = adaptador.consultarCotizaciones(Set.of("SHEL"));
+            assertThat(cotizaciones).singleElement()
+                    .satisfies(c -> assertThat(c.fuente()).isEqualTo("MARKETSTACK"));
+            relojControlable.avanzar(Duration.ofMinutes(1));
+        }
+        assertThat(marketstack.cotizaciones.get()).as("una sola llamada real").isEqualTo(1);
+        assertThat(limMarketstack.intentos.get()).as("una sola ficha de cuota").isEqualTo(1);
+        assertThat(respaldo.cotizaciones.get()).as("no se gasta la cuota del respaldo").isZero();
+        assertThat(limRespaldo.intentos.get()).isZero();
+
+        // Vencido el intervalo, se vuelve a pedir el cierre nuevo.
+        relojControlable.avanzar(Duration.ofHours(24));
+        adaptador.consultarCotizaciones(Set.of("SHEL"));
+        assertThat(marketstack.cotizaciones.get()).isEqualTo(2);
+        assertThat(limMarketstack.intentos.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("los proveedores sin intervalo de reconsulta se piden en cada ciclo")
+    void sinIntervaloSeConsultaEnCadaCiclo() {
+        ProveedorFake respaldo = new ProveedorFake("ALPHA_VANTAGE",
+                Set.of(CodigoMercado.LSE, CodigoMercado.TSE, CodigoMercado.ASX), true);
+        AdaptadorInternacionalDatos adaptador = new AdaptadorInternacionalDatos(
+                List.of(respaldo), Map.of(), catalogoCon("7203", CodigoMercado.TSE),
+                new MercadosProperties.Internacional(), reloj);
+
+        adaptador.consultarCotizaciones(Set.of("7203"));
+        adaptador.consultarCotizaciones(Set.of("7203"));
+
+        assertThat(respaldo.cotizaciones.get()).isEqualTo(2);
     }
 }

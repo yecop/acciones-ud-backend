@@ -114,6 +114,13 @@ class MarketstackProveedorTest {
     }
 
     @Test
+    @DisplayName("al ser un dato EOD, no se reconsulta el mismo ticker antes de 24 h (por defecto)")
+    void intervaloDeReconsultaPorDefectoEsUnDia() {
+        assertThat(proveedorConClave("clave-test").intervaloMinimoReconsulta())
+                .isEqualTo(java.time.Duration.ofHours(24));
+    }
+
+    @Test
     @DisplayName("la URL lleva el símbolo y el access_key del proveedor")
     void construyeUrlConSimboloYClave() throws Exception {
         MarketstackProveedor proveedor = proveedorConClave("clave-test");

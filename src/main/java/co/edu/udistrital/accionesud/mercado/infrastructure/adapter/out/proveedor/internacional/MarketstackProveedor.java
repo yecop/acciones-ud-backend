@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
@@ -24,7 +25,7 @@ import java.util.Optional;
  *
  * <p>A diferencia de Alpha Vantage, Finnhub y Polygon, el plan gratuito de
  * Marketstack SÍ entrega datos de la Bolsa de Londres (LSE / MIC {@code XLON}).
- * Usa {@code GET /v1/eod/latest?symbols=<SIMBOLO>&access_token=<key>} que
+ * Usa {@code GET /v1/eod/latest?symbols=<SIMBOLO>&access_key=<key>} que
  * devuelve el último cierre disponible (EOD, no tiempo real).</p>
  *
  * <p>El símbolo se construye como {@code TICKER.<MIC>} (p. ej. {@code SHEL.XLON}),
@@ -64,6 +65,15 @@ public class MarketstackProveedor implements ProveedorInternacional {
     @Override
     public boolean soporta(CodigoMercado codigo) {
         return codigo == CodigoMercado.LSE;
+    }
+
+    /**
+     * El cierre EOD solo cambia una vez por día: no se vuelve a pedir el mismo ticker antes de
+     * este intervalo (configurable), para no gastar la cuota mensual en datos repetidos.
+     */
+    @Override
+    public Duration intervaloMinimoReconsulta() {
+        return Duration.ofHours(config.getIntervaloReconsultaHoras());
     }
 
     /** Marketstack no reporta estado de mercado; el estado se calcula por horario. */

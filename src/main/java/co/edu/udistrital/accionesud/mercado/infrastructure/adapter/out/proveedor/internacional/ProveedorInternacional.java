@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.mercado.domain.model.Cotizacion;
 import co.edu.udistrital.accionesud.mercado.domain.model.CodigoMercado;
 import co.edu.udistrital.accionesud.mercado.domain.port.out.ProveedorDatosMercadoPort.EstadoReportado;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -30,6 +31,15 @@ public interface ProveedorInternacional {
      */
     default boolean soporta(CodigoMercado codigo) {
         return true;
+    }
+
+    /**
+     * Tiempo mínimo antes de volver a pedirle a este proveedor la cotización de un mismo ticker.
+     * Por defecto {@link Duration#ZERO} (se consulta en cada ciclo). Los proveedores de datos de
+     * cierre (EOD) lo amplían: su dato solo cambia una vez por día y reconsultarlo gastaría cuota.
+     */
+    default Duration intervaloMinimoReconsulta() {
+        return Duration.ZERO;
     }
 
     /**

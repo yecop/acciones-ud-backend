@@ -66,7 +66,7 @@ public class MercadoHttpClient {
         if (cacheConfig.isEnabled()) {
             Optional<JsonNode> enCache = leerDeCache(url);
             if (enCache.isPresent()) {
-                log.debug("Cache HIT para {}", url);
+                log.debug("Cache HIT para {}", redactar(url));
                 return enCache;
             }
         }
@@ -133,14 +133,16 @@ public class MercadoHttpClient {
             log.warn("Consulta interrumpida a {}", redactar(url));
             return Optional.empty();
         } catch (Exception e) {
-            log.warn("Error consultando {}: {}", redactar(url), e.getMessage());
+            // El mensaje de la excepción puede contener la URL completa (p. ej. el
+            // IllegalArgumentException de URI.create), así que también se redacta.
+            log.warn("Error consultando {}: {}", redactar(url), redactar(e.getMessage()));
             return Optional.empty();
         }
     }
 
     /**
-     * Oculta el valor de los parámetros sensibles (claves de API) en una URL antes de
-     * registrarla en el log. Los proveedores de mercado pasan su credencial en el query
+     * Oculta el valor de los parámetros sensibles (claves de API) en una URL (o en cualquier
+     * texto que la contenga, como el mensaje de una excepción) antes de registrarla en el log. Los proveedores de mercado pasan su credencial en el query
      * string ({@code access_key}, {@code apikey}, {@code token}...); registrarla en claro
      * filtraría el secreto a los logs. Cada valor sensible se reemplaza por {@code ***}.
      *
@@ -151,8 +153,9 @@ public class MercadoHttpClient {
             return url;
         }
         // Reemplaza "<param>=<valor>" por "<param>=***" para los parámetros sensibles,
-        // sin importar mayúsculas/minúsculas ni su posición en el query string.
-        return url.replaceAll("(?i)(access_key|api_key|apikey|apiKey|token|key)=[^&]*", "$1=***");
+        // sin importar mayúsculas/minúsculas ni su posición en el query string. El límite de
+        // palabra evita tocar parámetros que solo terminan en "key" (p. ej. "monkey=").
+        return url.replaceAll("(?i)\\b(access_key|api_key|apikey|token|key)=[^&\\s]*", "$1=***");
     }
 
     /** Entrada de caché: valor JSON y su instante de expiración. */
