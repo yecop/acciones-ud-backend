@@ -14,4 +14,6 @@ Los 19 tests PostgreSQL de SCRUM-49 están entre los 141 omitidos. El resultado 
 
 ## Verificación requerida en CI
 
-Ejecutar `ReportesPostgresIntegrationTest` en CI con Docker disponible confirmando sus 19 tests con `Skipped: 0`. El checklist debe marcar como pendiente cualquier criterio cuyo test de integración haya sido omitido localmente.
+La primera ejecución de CI para el PR #30 sí levantó Docker y ejecutó los 19 tests PostgreSQL, y detectó que `JdbcTemplate` no puede inferir el tipo SQL de `Instant` pasado a `queryForObject`: 14 aserciones recibieron HTTP 500 y 1 test concurrente falló con `BadSqlGrammarException`. Se corrigieron los parámetros de rango para pasar `Timestamp` explícitos a las consultas de agregación. Esta corrección está pendiente de una nueva ejecución CI; actualizar aquí sus resultados antes de aprobar.
+
+El checklist debe marcar como pendiente cualquier criterio cuyo test de integración haya fallado o haya sido omitido.

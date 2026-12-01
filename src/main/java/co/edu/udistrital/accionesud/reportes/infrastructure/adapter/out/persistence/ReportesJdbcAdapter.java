@@ -103,12 +103,12 @@ public class ReportesJdbcAdapter implements ReportesRepositoryPort {
                 SELECT coalesce(sum(t.cantidad_ejecutada*t.precio_ejecucion),0)
                 FROM transaccion t JOIN orden o ON o.id=t.orden_id
                 WHERE o.cuenta_id=? AND t.ejecutada_en>=? AND t.ejecutada_en<? AND NOT t.simulada
-                """, cuentaId, desde, hasta);
+                """, cuentaId, ts(desde), ts(hasta));
         BigDecimal simulada = suma("""
                 SELECT coalesce(sum(t.cantidad_ejecutada*t.precio_ejecucion),0)
                 FROM transaccion t JOIN orden o ON o.id=t.orden_id
                 WHERE o.cuenta_id=? AND t.ejecutada_en>=? AND t.ejecutada_en<? AND t.simulada
-                """, cuentaId, desde, hasta);
+                """, cuentaId, ts(desde), ts(hasta));
         jdbc.query("""
                 SELECT (t.ejecutada_en AT TIME ZONE 'UTC')::date fecha, t.simulada,
                        count(*) cantidad, sum(t.cantidad_ejecutada*t.precio_ejecucion) volumen
@@ -163,12 +163,12 @@ public class ReportesJdbcAdapter implements ReportesRepositoryPort {
                 SELECT coalesce(sum(c.monto_plataforma),0) FROM comision c
                 JOIN transaccion t ON t.id=c.transaccion_id JOIN orden o ON o.id=t.orden_id
                 WHERE o.cuenta_id=? AND c.liquidada_en>=? AND c.liquidada_en<?
-                """, cuentaId, desde, hasta);
+                """, cuentaId, ts(desde), ts(hasta));
         BigDecimal comParte = comisionista ? monto : suma("""
                 SELECT coalesce(sum(c.monto_comisionista),0) FROM comision c
                 JOIN transaccion t ON t.id=c.transaccion_id JOIN orden o ON o.id=t.orden_id
                 WHERE o.cuenta_id=? AND c.liquidada_en>=? AND c.liquidada_en<?
-                """, cuentaId, desde, hasta);
+                """, cuentaId, ts(desde), ts(hasta));
         String dailySql = """
                 SELECT (c.liquidada_en AT TIME ZONE 'UTC')::date fecha, sum(%s) monto
                 FROM comision c JOIN transaccion t ON t.id=c.transaccion_id JOIN orden o ON o.id=t.orden_id
@@ -212,7 +212,7 @@ public class ReportesJdbcAdapter implements ReportesRepositoryPort {
         BigDecimal monto = suma("""
                 SELECT coalesce(sum(monto),0) FROM movimiento_fondos WHERE cuenta_id=? AND estado='COMPLETADO'
                   AND %s>=? AND %s<?
-                """.formatted(FECHA_EVENTO_MOVIMIENTO, FECHA_EVENTO_MOVIMIENTO), cuentaId, desde, hasta);
+                """.formatted(FECHA_EVENTO_MOVIMIENTO, FECHA_EVENTO_MOVIMIENTO), cuentaId, ts(desde), ts(hasta));
         jdbc.query("""
                 SELECT (%s AT TIME ZONE 'UTC')::date fecha,
                        count(*) FILTER (WHERE estado='COMPLETADO') completados,
