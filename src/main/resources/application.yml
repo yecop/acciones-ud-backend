@@ -73,6 +73,10 @@ accionesud:
     webhook-secret: ${STRIPE_WEBHOOK_SECRET_SUSCRIPCIONES:}
     url-exito: ${SUSCRIPCIONES_URL_EXITO:http://localhost:5173/premium?pago=exito}
     url-cancelacion: ${SUSCRIPCIONES_URL_CANCELACION:http://localhost:5173/premium?pago=cancelado}
+  # Alertas de precio (SCRUM-55): se evalúan con las cotizaciones en caché.
+  alertas:
+    evaluador-habilitado: ${ALERTAS_EVALUADOR_HABILITADO:true}
+    intervalo-ms: ${ALERTAS_INTERVALO_MS:15000}
   integraciones:
     pagos: ${PAGOS_PASARELA:deshabilitado}
     # Acceso premium (SCRUM-54): jdbc lee la tabla suscripcion; simulado usa premium-usuarios (perfil test).
