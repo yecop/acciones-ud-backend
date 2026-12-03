@@ -104,7 +104,7 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
     public void reintentar(UUID ordenId, Instant marcaDespacho, Instant reintentarEn, String traceId) {
         List<Marca> reintentadas = jdbc.query("""
                 UPDATE orden SET despacho_pendiente=(estado_orden_id IN (1, 2)),
-                                 programada_para=CASE WHEN estado_orden_id IN (1, 2) THEN ? ELSE NULL END
+                                 programada_para=CASE WHEN estado_orden_id IN (1, 2) THEN CAST(? AS TIMESTAMPTZ) ELSE NULL END
                 WHERE id=? AND despacho_pendiente=TRUE AND estado_orden_id<>5 AND enviada_a_mercado_en=?
                 RETURNING estado_orden_id, COALESCE(precio_referencia, 0) AS precio_referencia
                 """, (rs, fila) -> new Marca(rs.getInt("estado_orden_id"),

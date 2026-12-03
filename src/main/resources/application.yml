@@ -92,6 +92,9 @@ accionesud:
     # SCRUM-44 gestiona LSE/TSE/ASX en `broker-internacional`; una propiedad por lado.
     # Nunca se conecta a Alpaca real en pruebas.
     broker: ${BROKER_ADAPTER:simulado}
+    # LSE/TSE/ASX (SCRUM-44): no hay broker internacional real; sin esta propiedad no existía el
+    # ejecutor y toda orden de esos mercados quedaba sin despachar.
+    broker-internacional: ${BROKER_INTERNACIONAL:internacional-simulado}
     # Trading de EE. UU. con Alpaca sandbox. Se usa un prefijo hermano de `broker` porque
     # `broker` es un escalar leído por @ConditionalOnProperty. Los secretos solo llegan por env.
     alpaca-ordenes:

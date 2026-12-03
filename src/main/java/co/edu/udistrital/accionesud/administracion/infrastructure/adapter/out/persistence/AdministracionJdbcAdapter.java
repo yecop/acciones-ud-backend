@@ -82,6 +82,7 @@ public class AdministracionJdbcAdapter implements AdministracionRepositoryPort {
                 SELECT u.id,
                        concat_ws(' ', NULLIF(trim(u.nombre), ''), NULLIF(trim(u.apellido), '')) AS nombre,
                        r.nombre AS rol,
+                       u.correo,
                        CASE WHEN r.nombre = 'COMISIONISTA'
                                  AND c.activo = TRUE
                                  AND c.certificado_desde <= CURRENT_DATE
@@ -93,7 +94,7 @@ public class AdministracionJdbcAdapter implements AdministracionRepositoryPort {
                 ORDER BY lower(u.nombre), lower(u.apellido), u.id
                 """, (rs, fila) -> new UsuarioAdministradoResumen(
                 rs.getObject("id", UUID.class), rs.getString("nombre"), rs.getString("rol"),
-                rs.getBoolean("certificado")));
+                rs.getBoolean("certificado"), rs.getString("correo")));
     }
 
     @Override

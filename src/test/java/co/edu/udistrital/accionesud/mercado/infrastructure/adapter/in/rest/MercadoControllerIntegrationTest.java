@@ -51,7 +51,10 @@ class MercadoControllerIntegrationTest {
         mockMvc.perform(get("/api/v1/mercados"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(5))
-                .andExpect(jsonPath("$[?(@.codigo == 'NYSE')].zonaHoraria").value("America/New_York"));
+                .andExpect(jsonPath("$[?(@.codigo == 'NYSE')].zonaHoraria").value("America/New_York"))
+                // Los feriados registrados se listan para que el administrador pueda verlos y quitarlos.
+                .andExpect(jsonPath("$[?(@.codigo == 'NYSE')].feriados[?(@.fecha == '2026-01-01')].descripcion")
+                        .value("Año Nuevo"));
     }
 
     @Test

@@ -16,6 +16,8 @@ accionesud:
   integraciones:
     premium: simulado
     comisionistas: memoria
+    # Las pruebas que necesitan el ejecutor internacional lo activan explícitamente.
+    broker-internacional: simulado
   auth:
     jwt:
       secreto: ${AUTH_JWT_SECRET:test-secreto-jwt-acciones-ud-2026-32bytes-minimo}

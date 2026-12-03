@@ -8,6 +8,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 /**
  * Calendario de feriados configurable por mercado.
@@ -34,6 +36,14 @@ public final class CalendarioFeriados {
 
     public boolean esFeriado(CodigoMercado codigo, LocalDate fecha) {
         return feriadosPorMercado.getOrDefault(codigo, Map.of()).containsKey(fecha);
+    }
+
+    /** Feriados registrados del mercado (fecha → descripción), en orden cronológico. */
+    public SortedMap<LocalDate, String> feriadosDe(CodigoMercado codigo) {
+        SortedMap<LocalDate, String> resultado = new TreeMap<>();
+        feriadosPorMercado.getOrDefault(codigo, Map.of())
+                .forEach((fecha, restriccion) -> resultado.put(fecha, restriccion.descripcion()));
+        return Collections.unmodifiableSortedMap(resultado);
     }
 
     public List<Restriccion> restriccionesPara(CodigoMercado codigo, LocalDate fecha) {

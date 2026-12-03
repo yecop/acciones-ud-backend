@@ -23,7 +23,10 @@ final class MercadoRestMapper {
                 mercado.zonaHoraria().getId(),
                 mercado.horario().apertura().toString(),
                 mercado.horario().cierre().toString(),
-                "LUNES_A_VIERNES");
+                "LUNES_A_VIERNES",
+                mercado.feriados().feriadosDe(mercado.codigo()).entrySet().stream()
+                        .map(f -> new MercadoResponse.Feriado(f.getKey().toString(), f.getValue()))
+                        .toList());
     }
 
     static EstadoMercadoResponse aEstadoResponse(EstadoMercadoSnapshot snapshot) {
