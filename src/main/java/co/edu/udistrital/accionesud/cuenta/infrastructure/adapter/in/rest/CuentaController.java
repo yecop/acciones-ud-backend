@@ -14,8 +14,6 @@ import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.in.rest.dto.Op
 import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.in.rest.dto.PaginaMovimientosResponse;
 import co.edu.udistrital.accionesud.cuenta.infrastructure.adapter.in.rest.dto.SaldoResponse;
 import co.edu.udistrital.accionesud.shared.application.port.out.AccesoComisionistaPort;
-import co.edu.udistrital.accionesud.shared.domain.exception.AccesoDenegadoException;
-import co.edu.udistrital.accionesud.shared.domain.exception.ValidacionException;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -29,7 +27,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Cuenta del usuario autenticado: saldo (SCRUM-25) y depósitos, retiros e historial (SCRUM-46).
@@ -65,10 +62,14 @@ public class CuentaController {
      * GET /api/v1/cuenta/saldo
      * Saldo disponible y reservado de la cuenta del usuario autenticado. La primera vez se aplica
      * el saldo inicial simulado. 404 {@code NO_ENCONTRADO} si el usuario no tiene cuenta.
+     * Un COMISIONISTA consulta el saldo de un cliente con relación vigente pasando
+     * {@code inversionistaId} (403 {@code ACCESO_DENEGADO} si no lo es).
      */
     @GetMapping("/saldo")
-    public SaldoResponse obtenerSaldo(Authentication autenticacion) {
-        Saldo saldo = consultarSaldoUseCase.consultarSaldo(usuarioId(autenticacion).toString());
+    public SaldoResponse obtenerSaldo(Authentication autenticacion,
+                                      @RequestParam(required = false) UUID inversionistaId) {
+        UUID titular = TitularConsultado.resolver(autenticacion, inversionistaId, accesoComisionista, false);
+        Saldo saldo = consultarSaldoUseCase.consultarSaldo(titular.toString());
         return SaldoResponse.desde(saldo);
     }
 
@@ -123,20 +124,7 @@ public class CuentaController {
             @RequestParam(required = false) UUID inversionistaId,
             @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "20") int tamano) {
-        UUID actor = usuarioId(autenticacion);
-        UUID titular;
-        if (tieneRol(autenticacion, "ROLE_COMISIONISTA")) {
-            if (inversionistaId == null) {
-                throw new ValidacionException("inversionistaId", "es obligatorio para un comisionista");
-            }
-            accesoComisionista.exigirAcceso(actor, inversionistaId);
-            titular = inversionistaId;
-        } else {
-            if (inversionistaId != null && !inversionistaId.equals(actor)) {
-                throw new AccesoDenegadoException("Solo puedes consultar los movimientos de tu propia cuenta");
-            }
-            titular = actor;
-        }
+        UUID titular = TitularConsultado.resolver(autenticacion, inversionistaId, accesoComisionista, true);
         return PaginaMovimientosResponse.desde(movimientos.listar(titular, tipo, pagina, tamano));
     }
 
@@ -162,15 +150,7 @@ public class CuentaController {
         return ResponseEntity.status(HttpStatus.CREATED).body(cuerpo);
     }
 
-    private static boolean tieneRol(Authentication autenticacion, String rol) {
-        return autenticacion.getAuthorities().stream().anyMatch(a -> rol.equals(a.getAuthority()));
-    }
-
     private static UUID usuarioId(Authentication autenticacion) {
-        try {
-            return UUID.fromString(autenticacion.getName());
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "El token no identifica a un usuario");
-        }
+        return TitularConsultado.usuarioId(autenticacion);
     }
 }

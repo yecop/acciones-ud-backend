@@ -162,4 +162,35 @@ class CuentaControllerIntegrationTest {
         mvc.perform(get(URL + "/movimientos").param("inversionistaId", ana.toString()).with(comisionista(carlos)))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void unComisionistaSoloVeSaldoYPosicionesDeUnClienteConRelacionVigente() throws Exception {
+        UUID carlos = UUID.randomUUID();
+        String posiciones = "/api/v1/portafolio/posiciones";
+        mvc.perform(get(posiciones).with(comisionista(carlos)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(URL + "/saldo").param("inversionistaId", ana.toString()).with(comisionista(carlos)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
+        mvc.perform(get(posiciones).param("inversionistaId", ana.toString()).with(comisionista(carlos)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ACCESO_DENEGADO"));
+
+        comisionistas.asociar(ana, carlos);
+        mvc.perform(get(URL + "/saldo").param("inversionistaId", ana.toString()).with(comisionista(carlos)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.disponible").value("100000.00"));
+        mvc.perform(get(posiciones).param("inversionistaId", ana.toString()).with(comisionista(carlos)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    void unInversionistaNoConsultaElSaldoNiLasPosicionesDeOtro() throws Exception {
+        String otro = UUID.randomUUID().toString();
+        mvc.perform(get(URL + "/saldo").param("inversionistaId", otro).with(inversionista(ana)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/portafolio/posiciones").param("inversionistaId", otro).with(inversionista(ana)))
+                .andExpect(status().isForbidden());
+    }
 }
