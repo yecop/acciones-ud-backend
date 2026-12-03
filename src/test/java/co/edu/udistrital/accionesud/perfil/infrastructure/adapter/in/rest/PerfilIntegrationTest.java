@@ -45,7 +45,7 @@ class PerfilIntegrationTest extends PostgresSpringSupport {
               "dobleAutorizacion": true,
               "umbralOrdenGrande": "5000.00",
               "reporteMensual": true,
-              "canales": ["EMAIL", "SMS"],
+              "canales": ["EMAIL"],
               "eventos": ["APERTURA_CIERRE_MERCADO", "ORDEN_EJECUTADA"]
             }""";
 
@@ -101,7 +101,7 @@ class PerfilIntegrationTest extends PostgresSpringSupport {
                 .andExpect(jsonPath("$.dobleAutorizacion").value(true))
                 .andExpect(jsonPath("$.umbralOrdenGrande").value("5000.00"))
                 .andExpect(jsonPath("$.reporteMensual").value(true))
-                .andExpect(jsonPath("$.canales", containsInAnyOrder("EMAIL", "SMS")))
+                .andExpect(jsonPath("$.canales", containsInAnyOrder("EMAIL")))
                 .andExpect(jsonPath("$.eventos", containsInAnyOrder("APERTURA_CIERRE_MERCADO", "ORDEN_EJECUTADA")));
     }
 
@@ -245,7 +245,7 @@ class PerfilIntegrationTest extends PostgresSpringSupport {
 
         assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM preferencia_perfil WHERE inversionista_id = ?", Integer.class, id));
-        assertEquals(2, jdbc.queryForObject(
+        assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM preferencia_canal WHERE inversionista_id = ?", Integer.class, id));
         assertEquals(2, jdbc.queryForObject(
                 "SELECT count(*) FROM preferencia_evento WHERE inversionista_id = ?", Integer.class, id));
@@ -263,7 +263,7 @@ class PerfilIntegrationTest extends PostgresSpringSupport {
                 "SELECT umbral_orden_grande::text FROM preferencia_perfil WHERE inversionista_id = ?", String.class, id));
         assertEquals(true, jdbc.queryForObject(
                 "SELECT reporte_mensual FROM preferencia_perfil WHERE inversionista_id = ?", Boolean.class, id));
-        assertEquals(Set.of("EMAIL", "SMS"), Set.copyOf(jdbc.queryForList("""
+        assertEquals(Set.of("EMAIL"), Set.copyOf(jdbc.queryForList("""
                 SELECT c.nombre FROM preferencia_canal pc
                 JOIN canal_notificacion c ON c.id = pc.canal_id
                 WHERE pc.inversionista_id = ?""", String.class, id)));
@@ -279,14 +279,13 @@ class PerfilIntegrationTest extends PostgresSpringSupport {
         guardarPreferencias(id, PREFERENCIAS).andExpect(status().isOk());
 
         String nuevo = PREFERENCIAS
-                .replace("[\"EMAIL\", \"SMS\"]", "[\"WHATSAPP\"]")
                 .replace("[\"APERTURA_CIERRE_MERCADO\", \"ORDEN_EJECUTADA\"]", "[]")
                 .replace("\"limiteOperacionesDiarias\": 10", "\"limiteOperacionesDiarias\": null");
         guardarPreferencias(id, nuevo).andExpect(status().isOk());
 
         obtenerPreferencias(id)
                 .andExpect(jsonPath("$.canales.length()").value(1))
-                .andExpect(jsonPath("$.canales[0]").value("WHATSAPP"))
+                .andExpect(jsonPath("$.canales[0]").value("EMAIL"))
                 .andExpect(jsonPath("$.eventos.length()").value(0))
                 .andExpect(jsonPath("$.limiteOperacionesDiarias").doesNotExist());
     }
@@ -346,12 +345,22 @@ class PerfilIntegrationTest extends PostgresSpringSupport {
         UUID id = crearInversionista(correoUnico());
         String cuerpo = PREFERENCIAS
                 .replace("\"limiteOperacionesDiarias\": 10", "\"limiteOperacionesDiarias\": 0")
-                .replace("[\"EMAIL\", \"SMS\"]", "[]");
+                .replace("[\"EMAIL\"]", "[]");
 
         guardarPreferencias(id, cuerpo)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("VALIDACION_FALLIDA"))
                 .andExpect(jsonPath("$.detalles[?(@.campo == 'limiteOperacionesDiarias')]").exists())
+                .andExpect(jsonPath("$.detalles[?(@.campo == 'canales')]").exists());
+    }
+
+    @Test
+    void soloSeAceptaElCorreoComoCanal() throws Exception {
+        UUID id = crearInversionista(correoUnico());
+
+        guardarPreferencias(id, PREFERENCIAS.replace("[\"EMAIL\"]", "[\"EMAIL\", \"WHATSAPP\"]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("VALIDACION_FALLIDA"))
                 .andExpect(jsonPath("$.detalles[?(@.campo == 'canales')]").exists());
     }
 
@@ -368,7 +377,7 @@ class PerfilIntegrationTest extends PostgresSpringSupport {
     @Test
     void elementosNulosEnCanalesYEventosDevuelven400SinGuardar() throws Exception {
         UUID id = crearInversionista(correoUnico());
-        String canalNulo = PREFERENCIAS.replace("[\"EMAIL\", \"SMS\"]", "[\"EMAIL\", null]");
+        String canalNulo = PREFERENCIAS.replace("[\"EMAIL\"]", "[\"EMAIL\", null]");
         String eventoNulo = PREFERENCIAS.replace("[\"APERTURA_CIERRE_MERCADO\", \"ORDEN_EJECUTADA\"]",
                 "[\"APERTURA_CIERRE_MERCADO\", null]");
 

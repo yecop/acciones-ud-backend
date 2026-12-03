@@ -61,6 +61,9 @@ public record PreferenciasPerfil(
         }
         if (canales == null || canales.isEmpty()) {
             errores.add(new ErrorCampo("canales", "debe seleccionar al menos un canal"));
+        } else if (canales.stream().anyMatch(c -> c != CanalNotificacion.EMAIL)) {
+            // SMS y WhatsApp no tienen proveedor: solo se ofrece el correo electrónico.
+            errores.add(new ErrorCampo("canales", "solo está disponible el correo electrónico (EMAIL)"));
         }
         if (eventos == null) {
             errores.add(new ErrorCampo("eventos", "es obligatorio"));

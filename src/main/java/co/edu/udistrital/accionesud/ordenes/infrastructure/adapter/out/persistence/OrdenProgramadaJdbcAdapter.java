@@ -11,7 +11,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-    /** Acceso SQL para la cola durable; enviada_a_mercado_en coordina el lease de despacho. */
+/**
+ * Acceso SQL para la cola durable de despacho; enviada_a_mercado_en coordina el lease.
+ * La cola son las órdenes con {@code despacho_pendiente}: MARKET/LIMIT recién creadas (con el mercado
+ * abierto o encoladas para la apertura) y condicionales ya activadas (estado 12).
+ */
 public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
 
     private final JdbcTemplate jdbc;
@@ -30,7 +34,7 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
                 JOIN accion a ON a.id=o.accion_id
                 JOIN mercado m ON m.id=a.mercado_id
                 JOIN tipo_orden t ON t.id=o.tipo_orden_id
-                WHERE o.encolada=TRUE AND o.estado_orden_id IN (1, 2)
+                WHERE o.despacho_pendiente=TRUE AND o.estado_orden_id IN (1, 2, 12)
                 ORDER BY o.programada_para NULLS FIRST, o.creada_en, o.id
                 """, (rs, fila) -> new OrdenProgramada(
                 rs.getObject("id", UUID.class), rs.getInt("estado_orden_id"),
@@ -49,7 +53,7 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
         Timestamp fecha = timestamp(programadaPara);
         List<Marca> cambiadas = jdbc.query("""
                 UPDATE orden SET programada_para=?
-                WHERE id=? AND encolada=TRUE AND estado_orden_id IN (1, 2)
+                WHERE id=? AND despacho_pendiente=TRUE AND estado_orden_id IN (1, 2, 12)
                   AND programada_para IS DISTINCT FROM ?
                 RETURNING estado_orden_id, COALESCE(precio_referencia, 0) AS precio_referencia
                 """, (rs, fila) -> new Marca(rs.getInt("estado_orden_id"),
@@ -67,7 +71,7 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
         Timestamp marca = timestamp(marcaDespacho);
         List<Marca> reclamadas = jdbc.query("""
                 UPDATE orden SET enviada_a_mercado_en=?, estado_orden_id=2
-                WHERE id=? AND encolada=TRUE AND estado_orden_id IN (1, 2)
+                WHERE id=? AND despacho_pendiente=TRUE AND estado_orden_id IN (1, 2, 12)
                   AND programada_para IS NOT DISTINCT FROM ?
                   AND (enviada_a_mercado_en IS NULL OR enviada_a_mercado_en<=?)
                 RETURNING estado_orden_id, COALESCE(precio_referencia, 0) AS precio_referencia
@@ -81,9 +85,9 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
     @Override
     public boolean completar(UUID ordenId, Instant marcaDespacho, Integer estadoFinalId, String traceId) {
         List<Marca> completadas = jdbc.query("""
-                UPDATE orden SET encolada=FALSE, programada_para=NULL,
+                UPDATE orden SET encolada=FALSE, despacho_pendiente=FALSE, programada_para=NULL,
                                  estado_orden_id=COALESCE(?, estado_orden_id)
-                WHERE id=? AND encolada=TRUE AND estado_orden_id<>5 AND enviada_a_mercado_en=?
+                WHERE id=? AND despacho_pendiente=TRUE AND estado_orden_id<>5 AND enviada_a_mercado_en=?
                 RETURNING estado_orden_id, COALESCE(precio_referencia, 0) AS precio_referencia
                 """, (rs, fila) -> new Marca(rs.getInt("estado_orden_id"),
                 rs.getBigDecimal("precio_referencia")), estadoFinalId, ordenId, timestamp(marcaDespacho));
@@ -95,9 +99,9 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
     @Override
     public void reintentar(UUID ordenId, Instant marcaDespacho, Instant reintentarEn, String traceId) {
         List<Marca> reintentadas = jdbc.query("""
-                UPDATE orden SET encolada=CASE WHEN estado_orden_id IN (1, 2) THEN TRUE ELSE FALSE END,
+                UPDATE orden SET despacho_pendiente=(estado_orden_id IN (1, 2)),
                                  programada_para=CASE WHEN estado_orden_id IN (1, 2) THEN ? ELSE NULL END
-                WHERE id=? AND encolada=TRUE AND estado_orden_id<>5 AND enviada_a_mercado_en=?
+                WHERE id=? AND despacho_pendiente=TRUE AND estado_orden_id<>5 AND enviada_a_mercado_en=?
                 RETURNING estado_orden_id, COALESCE(precio_referencia, 0) AS precio_referencia
                 """, (rs, fila) -> new Marca(rs.getInt("estado_orden_id"),
                 rs.getBigDecimal("precio_referencia")), timestamp(reintentarEn), ordenId,

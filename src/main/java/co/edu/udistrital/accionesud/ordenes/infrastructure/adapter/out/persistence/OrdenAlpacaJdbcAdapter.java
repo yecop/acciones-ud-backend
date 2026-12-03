@@ -125,7 +125,9 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                 UPDATE orden SET intentos_envio = intentos_envio + 1,
                                  ultimo_intento_en = ?,
                                  primer_intento_en = COALESCE(primer_intento_en, ?)
-                WHERE client_order_id = ? AND estado_orden_id IN (1, 8)
+                WHERE client_order_id = ?
+                  -- 2 (ENVIADA) sin id de Alpaca: el despachador la reclamó pero Alpaca aún no la conoce.
+                  AND (estado_orden_id IN (1, 8) OR (estado_orden_id = 2 AND broker_order_id IS NULL))
                 RETURNING intentos_envio
                 """, (ResultSetExtractor<List<Integer>>) rs -> {
             List<Integer> out = new ArrayList<>();

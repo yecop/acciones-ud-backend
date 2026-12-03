@@ -7,12 +7,14 @@ import co.edu.udistrital.accionesud.mercado.domain.model.EstadoMercadoSnapshot;
 import co.edu.udistrital.accionesud.ordenes.application.dto.ResultadoEjecucionInternacional;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EnviarOrdenAlpacaUseCase;
 import co.edu.udistrital.accionesud.ordenes.application.port.in.EjecutarOrdenInternacionalUseCase;
+import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenAlpacaRepositoryPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenProgramadaPort;
 import co.edu.udistrital.accionesud.ordenes.application.port.out.OrdenProgramadaPort.OrdenProgramada;
 import co.edu.udistrital.accionesud.shared.application.port.out.TransaccionPort;
 import co.edu.udistrital.accionesud.shared.domain.broker.OrdenBroker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -22,6 +24,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -135,6 +138,39 @@ class ProcesarOrdenesProgramadasServiceTest {
 
         verify(internacional).ejecutar(any());
         verify(ordenes).completar(ORDEN_ID, AHORA, 11, "trace-41");
+    }
+
+    @Test
+    void unaOrdenCreadaConElMercadoAbiertoSeEnviaEnElSiguienteCiclo() {
+        // Sin programada_para: se creó con el mercado abierto y no debe esperar a ninguna apertura.
+        when(ordenes.listarPendientes()).thenReturn(List.of(orden(CodigoMercado.NASDAQ, null)));
+        when(ordenes.reclamar(eq(ORDEN_ID), isNull(), eq(RECLAMAR_DESPUES), eq(AHORA), anyString()))
+                .thenReturn(true);
+
+        servicio.procesar();
+
+        verify(alpaca).enviar(any());
+        verify(ordenes).completar(eq(ORDEN_ID), eq(AHORA), isNull(), eq("trace-41"));
+    }
+
+    @Test
+    void unaCondicionalActivadaSeEnviaAMercadoSinPrecios() {
+        OrdenProgramada activada = new OrdenProgramada(ORDEN_ID, 12, UUID.randomUUID(), 1,
+                UUID.randomUUID(), "AAPL", "NASDAQ", OrdenBroker.Lado.VENTA, 2,
+                OrdenBroker.Tipo.TAKE_PROFIT, null, new BigDecimal("250.00"), new BigDecimal("251.00"),
+                null, "trace-41");
+        when(ordenes.listarPendientes()).thenReturn(List.of(activada));
+        when(ordenes.reclamar(eq(ORDEN_ID), isNull(), eq(RECLAMAR_DESPUES), eq(AHORA), anyString()))
+                .thenReturn(true);
+
+        servicio.procesar();
+
+        ArgumentCaptor<OrdenAlpacaRepositoryPort.OrdenLocal> enviada =
+                ArgumentCaptor.forClass(OrdenAlpacaRepositoryPort.OrdenLocal.class);
+        verify(alpaca).enviar(enviada.capture());
+        assertThat(enviada.getValue().tipo()).isEqualTo(OrdenBroker.Tipo.MARKET);
+        assertThat(enviada.getValue().precioLimite()).isNull();
+        assertThat(enviada.getValue().precioStop()).isNull();
     }
 
     private static OrdenProgramada orden(CodigoMercado mercado, Instant programada) {

@@ -39,7 +39,7 @@ class PerfilServiceTest {
 
     private PreferenciasPerfil preferencias() {
         return new PreferenciasPerfil(TipoVisualizacion.BARRAS, OrdenPortafolio.PORCENTAJE_GANANCIA, true,
-                TipoOrden.LIMIT, 10, false, null, true, EnumSet.of(CanalNotificacion.SMS),
+                TipoOrden.LIMIT, 10, false, null, true, EnumSet.of(CanalNotificacion.EMAIL),
                 EnumSet.of(EventoNotificacion.ORDEN_EJECUTADA));
     }
 

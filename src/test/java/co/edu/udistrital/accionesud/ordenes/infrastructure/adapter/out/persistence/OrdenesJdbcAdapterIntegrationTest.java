@@ -540,6 +540,40 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
         }
     }
 
+    @Test
+    void unaOrdenCreadaConElMercadoAbiertoEntraALaColaDeDespachoYSaleAlCompletarse() {
+        UUID ordenId = ejecutar(compra("abierto-1", "huella-abierto-1", new BigDecimal("100.00"))).id();
+
+        var enCola = programadas.listarPendientes().stream()
+                .filter(o -> o.id().equals(ordenId)).findFirst().orElseThrow();
+        assertNull(enCola.programadaPara());
+        Instant marca = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        assertEquals(Boolean.TRUE, transaccion.execute(status -> programadas.reclamar(
+                ordenId, null, marca.minusSeconds(120), marca, "trace-abierto")));
+        assertEquals(Boolean.TRUE, transaccion.execute(status -> programadas.completar(
+                ordenId, marca, null, "trace-abierto")));
+        assertTrue(programadas.listarPendientes().stream().noneMatch(o -> o.id().equals(ordenId)));
+        assertEquals(Boolean.FALSE, jdbc.queryForObject(
+                "SELECT encolada FROM orden WHERE id=?", Boolean.class, ordenId));
+    }
+
+    @Test
+    void unaCondicionalSoloEntraALaColaCuandoSeActiva() {
+        UUID ordenId = transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL",
+                LadoOrden.COMPRA, TipoOrden.STOP_LOSS, 1, null, new BigDecimal("180.00"),
+                new BigDecimal("180.00"), new BigDecimal("183.60"),
+                Instant.parse("2026-11-30T15:00:00Z"), "stop-cola", "hash-stop-cola",
+                "trace-creacion", null, false, null)).id();
+        assertTrue(programadas.listarPendientes().stream().noneMatch(o -> o.id().equals(ordenId)));
+
+        transaccion.execute(status -> adapter.activarSiPendiente(ordenId, new BigDecimal("181.00"),
+                Instant.parse("2026-11-30T15:05:00Z"), "trace-activacion", "condicion cumplida"));
+
+        var enCola = programadas.listarPendientes().stream()
+                .filter(o -> o.id().equals(ordenId)).findFirst().orElseThrow();
+        assertEquals(12, enCola.estadoId());
+    }
+
     private co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCreada ejecutar(Solicitud solicitud) {
         return transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", solicitud.lado(),
                 TipoOrden.MARKET, solicitud.cantidad(), null, null, new BigDecimal("100.00"), solicitud.reserva(),

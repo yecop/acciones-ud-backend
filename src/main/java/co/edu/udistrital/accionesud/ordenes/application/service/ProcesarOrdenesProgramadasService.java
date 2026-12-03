@@ -21,7 +21,10 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
-/** Revalida horarios en cada ciclo y despacha las órdenes abiertas con lease durable e idempotente. */
+/**
+ * Revalida horarios en cada ciclo y despacha, con lease durable e idempotente, las órdenes con
+ * despacho pendiente: MARKET/LIMIT recién creadas o encoladas y condicionales ya activadas.
+ */
 public class ProcesarOrdenesProgramadasService implements ProcesarOrdenesProgramadasUseCase {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProcesarOrdenesProgramadasService.class);
@@ -124,6 +127,14 @@ public class ProcesarOrdenesProgramadasService implements ProcesarOrdenesProgram
     }
 
     private Integer despachar(OrdenProgramada orden) {
+        // Una condicional solo llega aquí activada: su condición ya se cumplió localmente, así que
+        // se envía a mercado (Alpaca no tiene un tipo "take_profit").
+        if (orden.tipo() == OrdenBroker.Tipo.STOP_LOSS || orden.tipo() == OrdenBroker.Tipo.TAKE_PROFIT) {
+            orden = new OrdenProgramada(orden.id(), orden.estadoId(), orden.cuentaId(), orden.accionId(),
+                    orden.actorId(), orden.ticker(), orden.mercadoCodigo(), orden.lado(), orden.cantidad(),
+                    OrdenBroker.Tipo.MARKET, null, null, orden.precioReferencia(), orden.programadaPara(),
+                    orden.traceId());
+        }
         CodigoMercado mercado = CodigoMercado.desde(orden.mercadoCodigo());
         if (mercado == CodigoMercado.NYSE || mercado == CodigoMercado.NASDAQ) {
             if (alpaca != null) {

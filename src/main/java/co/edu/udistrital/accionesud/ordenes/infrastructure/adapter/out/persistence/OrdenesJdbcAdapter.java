@@ -52,7 +52,8 @@ public class OrdenesJdbcAdapter implements OrdenesRepositorioPort {
     public boolean activarSiPendiente(UUID ordenId, BigDecimal precioObservado, Instant observadoEn,
                                       String traceId, String motivo) {
         int filas = jdbc.update("""
-                UPDATE orden SET estado_orden_id = 12, precio_referencia = ?
+                UPDATE orden SET estado_orden_id = 12, precio_referencia = ?,
+                                 despacho_pendiente = TRUE, programada_para = NULL
                 WHERE id = ? AND estado_orden_id = 1 AND tipo_orden_id IN (3, 4)
                 """, precioObservado, ordenId);
         if (filas == 0) return false;
@@ -132,12 +133,16 @@ public class OrdenesJdbcAdapter implements OrdenesRepositorioPort {
             jdbc.update("""
                     INSERT INTO orden(id, cuenta_id, accion_id, tipo_orden_id, estado_orden_id, creada_por_id,
                         lado, cantidad, precio_limite, precio_stop, clave_idempotencia, trace_id, creada_en,
-                        precio_referencia, monto_reservado, hash_solicitud, comisionista_id, encolada, programada_para)
-                    VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        precio_referencia, monto_reservado, hash_solicitud, comisionista_id, encolada, programada_para,
+                        despacho_pendiente)
+                    VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, ordenId, cuentaId, accionId, tipo.id(), actorId, lado.name(), cantidad,
                     precioLimite, precioStop, claveIdempotencia, traceId, Timestamp.from(ahora),
                     referencia, montoReservado, hashSolicitud, comisionistaId, encolada,
-                    programadaPara == null ? null : Timestamp.from(programadaPara));
+                    programadaPara == null ? null : Timestamp.from(programadaPara),
+                    // MARKET/LIMIT van al broker; STOP_LOSS/TAKE_PROFIT esperan a que el evaluador
+                    // local cumpla la condición y las active.
+                    tipo == TipoOrden.MARKET || tipo == TipoOrden.LIMIT);
 
             if (lado == LadoOrden.COMPRA) reservarFondos(cuentaId, ordenId, montoReservado, traceId, ahora);
             else reservarAcciones(cuentaId, accionId, cantidad);

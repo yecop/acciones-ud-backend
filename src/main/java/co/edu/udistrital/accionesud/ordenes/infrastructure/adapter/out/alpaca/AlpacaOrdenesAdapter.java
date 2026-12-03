@@ -563,18 +563,20 @@ public class AlpacaOrdenesAdapter implements BrokerOrdenesPort {
         cuerpo.put("symbol", s.ticker().toUpperCase(Locale.ROOT));
         cuerpo.put("qty", s.cantidad());
         cuerpo.put("side", s.lado() == OrdenBroker.Lado.COMPRA ? "buy" : "sell");
+        // Alpaca no tiene tipo "take_profit": tomar ganancia a un precio es una orden límite en ese precio.
         cuerpo.put("type", switch (s.tipo()) {
             case MARKET -> "market";
-            case LIMIT -> "limit";
+            case LIMIT, TAKE_PROFIT -> "limit";
             case STOP_LOSS -> "stop";
-            case TAKE_PROFIT -> "take_profit";
         });
         cuerpo.put("time_in_force", "day");
         if (s.tipo() == OrdenBroker.Tipo.LIMIT && s.precioLimite() != null) {
             cuerpo.put("limit_price", s.precioLimite().toPlainString());
         }
-        if ((s.tipo() == OrdenBroker.Tipo.STOP_LOSS || s.tipo() == OrdenBroker.Tipo.TAKE_PROFIT)
-                && s.precioStop() != null) {
+        if (s.tipo() == OrdenBroker.Tipo.TAKE_PROFIT && s.precioStop() != null) {
+            cuerpo.put("limit_price", s.precioStop().toPlainString());
+        }
+        if (s.tipo() == OrdenBroker.Tipo.STOP_LOSS && s.precioStop() != null) {
             cuerpo.put("stop_price", s.precioStop().toPlainString());
         }
         try {

@@ -466,12 +466,12 @@ class AlpacaOrdenesWireMockTest {
                     .contains("\"time_in_force\":\"day\"")
                     .contains("\"type\":\"" + switch (tipo) {
                         case MARKET -> "market";
-                        case LIMIT -> "limit";
+                        case LIMIT, TAKE_PROFIT -> "limit"; // Alpaca no tiene tipo take_profit
                         case STOP_LOSS -> "stop";
-                        case TAKE_PROFIT -> "take_profit";
                     } + "\"");
-            assertThat(cuerpo.contains("limit_price")).isEqualTo(tipo == OrdenBroker.Tipo.LIMIT);
-            assertThat(cuerpo.contains("stop_price")).isEqualTo(stop != null);
+            assertThat(cuerpo.contains("limit_price")).isEqualTo(
+                    tipo == OrdenBroker.Tipo.LIMIT || tipo == OrdenBroker.Tipo.TAKE_PROFIT);
+            assertThat(cuerpo.contains("stop_price")).isEqualTo(tipo == OrdenBroker.Tipo.STOP_LOSS);
             assertThat(adaptador.cuerpo(sol)).isEqualTo(cuerpo);
         }
         alpaca.stubFor(post(urlEqualTo(RUTA_POST)).willReturn(aResponse().withBody(
