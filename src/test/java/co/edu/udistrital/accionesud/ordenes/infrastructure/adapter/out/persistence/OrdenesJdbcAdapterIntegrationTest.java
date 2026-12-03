@@ -574,6 +574,146 @@ class OrdenesJdbcAdapterIntegrationTest extends PostgresIntegrationSupport {
         assertEquals(12, enCola.estadoId());
     }
 
+    // ---------------------------------------------------------------- liquidación de órdenes
+
+    @Test
+    void unaCompraEjecutadaEnAlpacaSumaLaPosicionCobraLaComisionYDevuelveElSobrante() {
+        UUID ordenId = crearOrden(LadoOrden.COMPRA, 2, new BigDecimal("204.00"), null, "liq-compra");
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC());
+
+        // 2 x 99.00 = 198.00; comisión 2 % = 3.96; total cobrado 201.96 de los 204.00 reservados.
+        transaccion.execute(status -> alpaca.guardar(ejecutada(ordenId, EstadoExterno.FILLED, 2, "99.00")));
+        transaccion.execute(status -> alpaca.guardar(ejecutada(ordenId, EstadoExterno.FILLED, 2, "99.00")));
+
+        assertSaldo("798.04", "0.00");
+        assertEquals(2, jdbc.queryForObject("SELECT cantidad FROM posicion WHERE cuenta_id=? AND accion_id=?",
+                Integer.class, cuentaId, accionId));
+        assertDecimal("99.0000", "SELECT precio_promedio_compra FROM posicion WHERE cuenta_id=? AND accion_id=?",
+                cuentaId, accionId);
+        assertDecimal("3.96", "SELECT monto_total FROM comision WHERE orden_id=?", ordenId);
+        assertDecimal("3.96", "SELECT monto_plataforma FROM comision WHERE orden_id=?", ordenId);
+        assertDecimal("0.00", "SELECT monto_comisionista FROM comision WHERE orden_id=?", ordenId);
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM movimiento_fondos WHERE orden_id=? "
+                + "AND tipo='LIQUIDACION'", Integer.class, ordenId));
+    }
+
+    @Test
+    void unaCompraQueExpiraSinEjecutarseDevuelveTodaLaReserva() {
+        UUID ordenId = crearOrden(LadoOrden.COMPRA, 2, new BigDecimal("204.00"), null, "liq-expira");
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC());
+
+        transaccion.execute(status -> alpaca.guardar(new DatosSincronizacion(ordenId.toString(), "alp-exp",
+                EstadoExterno.EXPIRED, OrdenBroker.Estado.EXPIRADA, 0, null, null, List.of(), "trace-exp",
+                Instant.now())));
+
+        assertSaldo("1000.00", "0.00");
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM posicion WHERE cuenta_id=?",
+                Integer.class, cuentaId));
+    }
+
+    @Test
+    void unaCompraRechazadaPorElBrokerDevuelveLaReserva() {
+        UUID ordenId = crearOrden(LadoOrden.COMPRA, 2, new BigDecimal("204.00"), null, "liq-rechazo");
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC());
+
+        transaccion.executeWithoutResult(status -> alpaca.marcarRechazo(ordenId.toString(), "sin fondos",
+                "trace-rechazo"));
+
+        assertSaldo("1000.00", "0.00");
+    }
+
+    @Test
+    void unaCompraEjecutadaAMediasYCanceladaLiquidaLoEjecutadoYDevuelveElResto() {
+        UUID ordenId = crearOrden(LadoOrden.COMPRA, 2, new BigDecimal("204.00"), null, "liq-parcial");
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC());
+
+        transaccion.execute(status -> alpaca.guardar(ejecutada(ordenId, EstadoExterno.PARTIALLY_FILLED, 1, "99.00")));
+        assertSaldo("796.00", "103.02"); // se cobraron 99.00 + 1.98; el resto sigue reservado
+        transaccion.execute(status -> alpaca.guardar(new DatosSincronizacion(ordenId.toString(), "alp-" + ordenId,
+                EstadoExterno.CANCELED, OrdenBroker.Estado.CANCELADA, 1, new BigDecimal("99.00"), null, List.of(),
+                "trace-cancelada", Instant.now())));
+
+        assertSaldo("899.02", "0.00");
+        assertEquals(1, jdbc.queryForObject("SELECT cantidad FROM posicion WHERE cuenta_id=? AND accion_id=?",
+                Integer.class, cuentaId, accionId));
+    }
+
+    @Test
+    void unaVentaEjecutadaAbonaElNetoYDescuentaLasAcciones() {
+        jdbc.update("INSERT INTO posicion(cuenta_id, accion_id, cantidad, precio_promedio_compra) "
+                + "VALUES (?, ?, 8, 90.00)", cuentaId, accionId);
+        UUID ordenId = crearOrden(LadoOrden.VENTA, 3, BigDecimal.ZERO, null, "liq-venta");
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC());
+
+        // 3 x 110.00 = 330.00; comisión 6.60; se abonan 323.40.
+        transaccion.execute(status -> alpaca.guardar(ejecutada(ordenId, EstadoExterno.FILLED, 3, "110.00")));
+
+        assertSaldo("1323.40", "0.00");
+        assertEquals(5, jdbc.queryForObject("SELECT cantidad FROM posicion WHERE cuenta_id=? AND accion_id=?",
+                Integer.class, cuentaId, accionId));
+        assertEquals(0, jdbc.queryForObject("SELECT cantidad_reservada FROM posicion WHERE cuenta_id=? "
+                + "AND accion_id=?", Integer.class, cuentaId, accionId));
+    }
+
+    @Test
+    void conComisionistaLaComisionSeRepartePorLosParametros() {
+        UUID comisionista = UUID.randomUUID();
+        jdbc.update("INSERT INTO usuario(id, rol_id, estado_usuario_id, nombre, correo, contrasena_hash) "
+                + "VALUES (?, 2, 1, 'Comisionista', ?, 'hash')", comisionista, comisionista + "@example.test");
+        jdbc.update("INSERT INTO comisionista(usuario_id, numero_licencia, entidad_certificadora, "
+                + "certificado_desde) VALUES (?, ?, 'AMV', DATE '2026-01-01')", comisionista, "LIC-" + comisionista);
+        UUID ordenId = crearOrden(LadoOrden.COMPRA, 2, new BigDecimal("204.00"), comisionista, "liq-reparto");
+        var alpaca = new OrdenAlpacaJdbcAdapter(jdbc, Clock.systemUTC());
+
+        transaccion.execute(status -> alpaca.guardar(ejecutada(ordenId, EstadoExterno.FILLED, 2, "99.00")));
+
+        // 3.96 de comisión: 60 % plataforma (2.38) y 40 % comisionista (1.58).
+        assertDecimal("3.96", "SELECT monto_total FROM comision WHERE orden_id=?", ordenId);
+        assertDecimal("2.38", "SELECT monto_plataforma FROM comision WHERE orden_id=?", ordenId);
+        assertDecimal("1.58", "SELECT monto_comisionista FROM comision WHERE orden_id=?", ordenId);
+        assertEquals(comisionista, jdbc.queryForObject("SELECT comisionista_id FROM comision WHERE orden_id=?",
+                UUID.class, ordenId));
+    }
+
+    @Test
+    void elBrokerSimuladoLiquidaAlCompletarElDespachoConElPrecioDeReferencia() {
+        UUID ordenId = ejecutar(compra("liq-simulado", "huella-liq-simulado", new BigDecimal("102.00"))).id();
+        Instant marca = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        transaccion.execute(status -> programadas.reclamar(ordenId, null, marca.minusSeconds(120), marca, "t"));
+        transaccion.execute(status -> programadas.completar(ordenId, marca, 11, "t"));
+
+        // 1 x 100.00 + 2.00 de comisión = 102.00: se consume justo lo reservado.
+        assertSaldo("898.00", "0.00");
+        assertEquals(1, jdbc.queryForObject("SELECT cantidad FROM posicion WHERE cuenta_id=? AND accion_id=?",
+                Integer.class, cuentaId, accionId));
+        assertDecimal("2.00", "SELECT monto_total FROM comision WHERE orden_id=?", ordenId);
+    }
+
+    private UUID crearOrden(LadoOrden lado, int cantidad, BigDecimal reserva, UUID comisionista, String clave) {
+        UUID id = transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", lado, TipoOrden.MARKET,
+                cantidad, null, null, new BigDecimal("100.00"), reserva, Instant.parse("2026-11-30T15:00:00Z"),
+                clave, "huella-" + clave, "trace-" + clave, comisionista, false, null)).id();
+        jdbc.update("UPDATE orden SET client_order_id=? WHERE id=?", id.toString(), id);
+        return id;
+    }
+
+    private static DatosSincronizacion ejecutada(UUID ordenId, EstadoExterno estado, int cantidad, String precio) {
+        return new DatosSincronizacion(ordenId.toString(), "alp-" + ordenId, estado, OrdenBroker.Estado.EJECUTADA,
+                cantidad, new BigDecimal(precio), null,
+                List.of(new FillReal("fill-" + ordenId, cantidad, new BigDecimal(precio), Instant.now())),
+                "trace-fill", Instant.now());
+    }
+
+    private void assertSaldo(String disponible, String reservado) {
+        assertDecimal(disponible, "SELECT saldo_disponible FROM cuenta_corretaje WHERE id=?", cuentaId);
+        assertDecimal(reservado, "SELECT saldo_reservado FROM cuenta_corretaje WHERE id=?", cuentaId);
+    }
+
+    private void assertDecimal(String esperado, String sql, Object... args) {
+        BigDecimal valor = jdbc.queryForObject(sql, BigDecimal.class, args);
+        assertEquals(0, new BigDecimal(esperado).compareTo(valor), sql + " devolvió " + valor);
+    }
+
     private co.edu.udistrital.accionesud.ordenes.application.dto.OrdenCreada ejecutar(Solicitud solicitud) {
         return transaccion.execute(status -> adapter.crear(usuarioId, usuarioId, "AAPL", solicitud.lado(),
                 TipoOrden.MARKET, solicitud.cantidad(), null, null, new BigDecimal("100.00"), solicitud.reserva(),

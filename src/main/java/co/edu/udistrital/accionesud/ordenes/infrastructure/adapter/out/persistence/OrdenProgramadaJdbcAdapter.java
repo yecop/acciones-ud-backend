@@ -20,8 +20,11 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
 
     private final JdbcTemplate jdbc;
 
+    private final LiquidacionOrdenJdbc liquidacion;
+
     public OrdenProgramadaJdbcAdapter(JdbcTemplate jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc);
+        this.liquidacion = new LiquidacionOrdenJdbc(jdbc);
     }
 
     @Override
@@ -93,6 +96,7 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
                 rs.getBigDecimal("precio_referencia")), estadoFinalId, ordenId, timestamp(marcaDespacho));
         if (completadas.isEmpty()) return false;
         historial(ordenId, completadas.get(0), "Orden programada despachada", traceId);
+        liquidarSiCorresponde(ordenId, completadas.get(0).estadoId(), traceId);
         return true;
     }
 
@@ -109,6 +113,32 @@ public class OrdenProgramadaJdbcAdapter implements OrdenProgramadaPort {
         if (!reintentadas.isEmpty()) {
             historial(ordenId, reintentadas.get(0), "Despacho temporalmente fallido; se reintentará", traceId);
         }
+    }
+
+    /**
+     * Broker simulado e internacional: el estado final llega aquí (Alpaca liquida en su propio
+     * adaptador al sincronizar). La ejecución sale de la transacción registrada; si el broker
+     * simulado no dejó una, se toma la orden completa al precio de referencia.
+     */
+    private void liquidarSiCorresponde(UUID ordenId, int estadoId, String traceId) {
+        boolean finalizada = LiquidacionOrdenJdbc.esFinal(estadoId);
+        if (!finalizada && estadoId != 4) return;
+        List<Object[]> transaccion = jdbc.query(
+                "SELECT cantidad_ejecutada, precio_ejecucion FROM transaccion WHERE orden_id=?",
+                (rs, i) -> new Object[]{rs.getInt(1), rs.getBigDecimal(2)}, ordenId);
+        int cantidad = 0;
+        BigDecimal precio = null;
+        if (!transaccion.isEmpty()) {
+            cantidad = (int) transaccion.get(0)[0];
+            precio = (BigDecimal) transaccion.get(0)[1];
+        } else if (estadoId == 11) {
+            Object[] orden = jdbc.queryForObject(
+                    "SELECT cantidad, precio_referencia FROM orden WHERE id=?",
+                    (rs, i) -> new Object[]{rs.getInt(1), rs.getBigDecimal(2)}, ordenId);
+            cantidad = (int) orden[0];
+            precio = (BigDecimal) orden[1];
+        }
+        liquidacion.liquidar(ordenId, cantidad, precio, finalizada, traceId, Instant.now());
     }
 
     private void historial(UUID ordenId, Marca marca, String motivo, String traceId) {

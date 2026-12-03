@@ -33,8 +33,10 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
 
     private final JdbcTemplate jdbc;
     private final Clock reloj;
+    private final LiquidacionOrdenJdbc liquidacion;
 
     public OrdenAlpacaJdbcAdapter(JdbcTemplate jdbc, Clock reloj) {
+        this.liquidacion = new LiquidacionOrdenJdbc(Objects.requireNonNull(jdbc));
         this.jdbc = Objects.requireNonNull(jdbc);
         this.reloj = Objects.requireNonNull(reloj);
     }
@@ -233,6 +235,16 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                 registrarTransaccion(orden.get(), datos, cantidad, precio, referencia, ahora);
             }
         }
+        // Si Alpaca reporta más ejecutado que los fills guardados (p. ej. no se pudieron leer),
+        // se liquida con su cantidad y precio medio para no liberar como sobrante algo ya comprado.
+        int ejecutada = cantidad == null ? 0 : cantidad.intValue();
+        BigDecimal precioLiquidacion = precio;
+        if (datos.cantidadEjecutada() > ejecutada && datos.precioPromedio() != null) {
+            ejecutada = datos.cantidadEjecutada();
+            precioLiquidacion = datos.precioPromedio();
+        }
+        liquidacion.liquidar(orden.get().id(), ejecutada, precioLiquidacion, datos.estadoExterno().terminal(),
+                datos.traceId(), ahora);
         return new ResultadoGuardado(true, fillNuevo, false, previo, cantidad, precio, referencia);
     }
 
@@ -251,21 +263,7 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                     trace_id = EXCLUDED.trace_id
                 """, transaccionId, orden.id(), cantidad.intValue(), precio, Timestamp.from(ahora),
                 referencia, datos.traceId());
-        BigDecimal total = cantidad.multiply(precio).setScale(2, RoundingMode.HALF_UP);
-        String porcentaje = jdbc.queryForObject(
-                "SELECT valor FROM parametro_sistema WHERE clave = 'comision.porcentaje'", String.class);
-        BigDecimal pct = porcentaje == null ? BigDecimal.ZERO : new BigDecimal(porcentaje);
-        UUID idTransaccion = jdbc.queryForObject("SELECT id FROM transaccion WHERE orden_id = ?",
-                UUID.class, orden.id());
-        jdbc.update("""
-                INSERT INTO comision (transaccion_id, porcentaje, monto_total, monto_plataforma,
-                                      monto_comisionista, comisionista_id)
-                VALUES (?, ?, ?, ?, 0, NULL)
-                ON CONFLICT (transaccion_id) DO UPDATE SET
-                    porcentaje = EXCLUDED.porcentaje,
-                    monto_total = EXCLUDED.monto_total,
-                    monto_plataforma = EXCLUDED.monto_plataforma
-                """, idTransaccion, pct, total, total);
+        // La comisión (con su reparto) la registra LiquidacionOrdenJdbc al liquidar la orden.
     }
 
     private EstadoExterno estadoExterno(String clientOrderId) {
@@ -314,7 +312,26 @@ public class OrdenAlpacaJdbcAdapter implements OrdenAlpacaRepositoryPort {
                 """, estado, externo, Timestamp.from(ahora), clientOrderId);
         if (filasActualizadas > 0) {
             historial(clientOrderId, estado, motivo, traceId, ahora, precioReferencia(clientOrderId));
+            if (LiquidacionOrdenJdbc.esFinal(estado)) {
+                // Rechazada o fallida: se liquida lo que alcanzó a ejecutarse y se libera el resto.
+                buscarPorClientOrderId(clientOrderId).ifPresent(o -> {
+                    Ejecutado e = ejecutado(o.id());
+                    liquidacion.liquidar(o.id(), e.cantidad(), e.precio(), true, traceId, ahora);
+                });
+            }
         }
+    }
+
+    private Ejecutado ejecutado(UUID ordenId) {
+        return jdbc.query("""
+                SELECT COALESCE(sum(cantidad_ejecutada), 0),
+                       sum(precio_ejecucion * cantidad_ejecutada) / NULLIF(sum(cantidad_ejecutada), 0)
+                FROM orden_ejecucion WHERE orden_id = ?
+                """, (ResultSetExtractor<Ejecutado>) rs -> rs.next()
+                ? new Ejecutado(rs.getInt(1), rs.getBigDecimal(2)) : new Ejecutado(0, null), ordenId);
+    }
+
+    private record Ejecutado(int cantidad, BigDecimal precio) {
     }
 
     private static String recortar(String motivo) {
